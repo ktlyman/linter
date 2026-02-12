@@ -4,7 +4,7 @@ const SECURITY_PATTERNS = [
   { pattern: /\bsecret/i, label: 'secrets' },
   { pattern: /\benv\s*var/i, label: 'environment variables' },
   { pattern: /\bcredential/i, label: 'credentials' },
-  { pattern: /\b\.env\b/, label: '.env files' },
+  { pattern: /(?:^|\s)\.env\b/, label: '.env files' },
   { pattern: /\bapi[_\s-]?key/i, label: 'API keys' },
   { pattern: /\btoken/i, label: 'tokens' },
   { pattern: /\bpassword/i, label: 'passwords' },
