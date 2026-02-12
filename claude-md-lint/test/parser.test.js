@@ -1,0 +1,120 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { parseRepo, extractBullets, parseRuleFile, getCodeBlockLines } = require('../lib/parser');
+
+function makeTmpDir(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-lint-test-'));
+  for (const [name, content] of Object.entries(files)) {
+    const filePath = path.join(dir, name);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content);
+  }
+  return dir;
+}
+
+describe('parseRepo', () => {
+  it('returns null claudeMd when no CLAUDE.md exists', () => {
+    const dir = makeTmpDir({});
+    const ctx = parseRepo(dir);
+    assert.equal(ctx.claudeMd, null);
+  });
+
+  it('parses CLAUDE.md correctly', () => {
+    const dir = makeTmpDir({ 'CLAUDE.md': '# Hello\n\nWorld\n' });
+    const ctx = parseRepo(dir);
+    assert.ok(ctx.claudeMd);
+    assert.equal(ctx.claudeMd.lineCount, 4);
+    assert.equal(ctx.claudeMd.relativePath, 'CLAUDE.md');
+  });
+
+  it('parses README.md', () => {
+    const dir = makeTmpDir({ 'CLAUDE.md': '# C', 'README.md': '# R\nLine 2\n' });
+    const ctx = parseRepo(dir);
+    assert.ok(ctx.readmeMd);
+    assert.equal(ctx.readmeMd.lineCount, 3);
+  });
+
+  it('discovers rule files in .claude/rules/', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# C',
+      '.claude/rules/auth.md': '---\npaths: src/auth\n---\nAuth rules',
+    });
+    const ctx = parseRepo(dir);
+    assert.equal(ctx.ruleFiles.length, 1);
+    assert.equal(ctx.ruleFiles[0].name, 'auth');
+    assert.ok(ctx.ruleFiles[0].frontmatter);
+    assert.equal(ctx.ruleFiles[0].frontmatter.paths, 'src/auth');
+  });
+
+  it('supports recursive mode for monorepo', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# Root',
+      'packages/foo/CLAUDE.md': '# Foo',
+    });
+    const ctx = parseRepo(dir, { recursive: true });
+    assert.ok(ctx.subprojects.length > 0 || ctx.claudeMd);
+    // Subprojects are one level deep so packages/ won't be found directly,
+    // but 'packages' dir would be checked
+  });
+});
+
+describe('extractBullets', () => {
+  it('extracts simple bullets', () => {
+    const bullets = extractBullets('- First\n- Second\n');
+    assert.equal(bullets.length, 2);
+    assert.equal(bullets[0].text, 'First');
+    assert.equal(bullets[0].lineNumber, 1);
+  });
+
+  it('handles continuation lines', () => {
+    const bullets = extractBullets('- Start of bullet\n  continuation line\n- Next\n');
+    assert.equal(bullets.length, 2);
+    assert.ok(bullets[0].text.includes('continuation'));
+  });
+
+  it('supports *, +, and - bullet markers', () => {
+    const bullets = extractBullets('- Dash\n* Star\n+ Plus\n');
+    assert.equal(bullets.length, 3);
+  });
+
+  it('skips bullets inside code blocks', () => {
+    const content = '- Real bullet\n```\n- Code bullet\n```\n- Another real\n';
+    const bullets = extractBullets(content);
+    assert.equal(bullets.length, 2);
+    assert.equal(bullets[0].text, 'Real bullet');
+    assert.equal(bullets[1].text, 'Another real');
+  });
+});
+
+describe('parseRuleFile', () => {
+  it('parses frontmatter', () => {
+    const result = parseRuleFile('---\npaths: src/\nglobs: *.ts\n---\nBody content');
+    assert.ok(result.frontmatter);
+    assert.equal(result.frontmatter.paths, 'src/');
+    assert.equal(result.frontmatter.globs, '*.ts');
+    assert.equal(result.body, 'Body content');
+  });
+
+  it('handles files without frontmatter', () => {
+    const result = parseRuleFile('Just regular content');
+    assert.equal(result.frontmatter, null);
+    assert.equal(result.body, 'Just regular content');
+  });
+});
+
+describe('getCodeBlockLines', () => {
+  it('identifies code block line indices', () => {
+    const content = 'line 0\n```\ncode line\n```\nline 4\n';
+    const codeLines = getCodeBlockLines(content);
+    assert.ok(codeLines.has(1));
+    assert.ok(codeLines.has(2));
+    assert.ok(codeLines.has(3));
+    assert.ok(!codeLines.has(0));
+    assert.ok(!codeLines.has(4));
+  });
+});

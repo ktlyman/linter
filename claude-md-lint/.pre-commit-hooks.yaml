@@ -1,0 +1,8 @@
+- id: claude-md-lint
+  name: claude-md-lint
+  description: Lint CLAUDE.md documentation architecture
+  entry: node index.js
+  language: node
+  files: '(CLAUDE\.md|\.claude/)'
+  types: [markdown]
+  pass_filenames: false

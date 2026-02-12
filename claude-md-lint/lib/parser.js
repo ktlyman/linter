@@ -5,41 +5,30 @@ const path = require('path');
 
 /**
  * Reads and parses the .claude/ directory structure and CLAUDE.md files
- * for a given repository path.
+ * for a given repository path. Supports recursive discovery for monorepos.
  */
-function parseRepo(repoPath) {
+function parseRepo(repoPath, options = {}) {
+  const { recursive = false } = options;
+
   const context = {
     repoPath: path.resolve(repoPath),
     claudeMd: null,
     readmeMd: null,
     claudeDir: null,
     ruleFiles: [],
+    subprojects: [],
   };
 
   // Read root CLAUDE.md
   const claudeMdPath = path.join(context.repoPath, 'CLAUDE.md');
   if (fs.existsSync(claudeMdPath)) {
-    const content = fs.readFileSync(claudeMdPath, 'utf8');
-    context.claudeMd = {
-      path: claudeMdPath,
-      relativePath: 'CLAUDE.md',
-      content,
-      lines: content.split('\n'),
-      lineCount: content.split('\n').length,
-    };
+    context.claudeMd = readMdFile(claudeMdPath, context.repoPath);
   }
 
   // Read README.md
   const readmeMdPath = path.join(context.repoPath, 'README.md');
   if (fs.existsSync(readmeMdPath)) {
-    const content = fs.readFileSync(readmeMdPath, 'utf8');
-    context.readmeMd = {
-      path: readmeMdPath,
-      relativePath: 'README.md',
-      content,
-      lines: content.split('\n'),
-      lineCount: content.split('\n').length,
-    };
+    context.readmeMd = readMdFile(readmeMdPath, context.repoPath);
   }
 
   // Check for .claude/ directory
@@ -71,7 +60,54 @@ function parseRepo(repoPath) {
     }
   }
 
+  // Monorepo: discover CLAUDE.md files in subdirectories
+  if (recursive) {
+    context.subprojects = discoverSubprojects(context.repoPath);
+  }
+
   return context;
+}
+
+/**
+ * Reads a markdown file and returns a structured object.
+ */
+function readMdFile(filePath, repoPath) {
+  const content = fs.readFileSync(filePath, 'utf8');
+  return {
+    path: filePath,
+    relativePath: path.relative(repoPath, filePath),
+    content,
+    lines: content.split('\n'),
+    lineCount: content.split('\n').length,
+  };
+}
+
+/**
+ * Discovers subdirectories that contain their own CLAUDE.md files (one level deep).
+ */
+function discoverSubprojects(repoPath) {
+  const subprojects = [];
+  try {
+    const entries = fs.readdirSync(repoPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+
+      const subPath = path.join(repoPath, entry.name);
+      const subClaudeMd = path.join(subPath, 'CLAUDE.md');
+      if (fs.existsSync(subClaudeMd)) {
+        subprojects.push({
+          name: entry.name,
+          path: subPath,
+          relativePath: entry.name,
+          context: parseRepo(subPath, { recursive: false }),
+        });
+      }
+    }
+  } catch (err) {
+    // Silently skip unreadable directories
+  }
+  return subprojects;
 }
 
 /**
@@ -120,19 +156,47 @@ function parseRuleFile(content) {
 }
 
 /**
- * Extracts bullet points from markdown content.
+ * Identifies lines that are inside fenced code blocks.
+ * Returns a Set of 0-based line indices.
+ */
+function getCodeBlockLines(content) {
+  const lines = content.split('\n');
+  const codeLines = new Set();
+  let inCodeBlock = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (/^(\s*)```/.test(lines[i])) {
+      codeLines.add(i);
+      inCodeBlock = !inCodeBlock;
+      continue;
+    }
+    if (inCodeBlock) {
+      codeLines.add(i);
+    }
+  }
+
+  return codeLines;
+}
+
+/**
+ * Extracts bullet points from markdown content, skipping those inside code blocks.
  * Returns an array of { lineNumber, text } objects.
  */
 function extractBullets(content) {
   const bullets = [];
   const lines = content.split('\n');
+  const codeLines = getCodeBlockLines(content);
+
   for (let i = 0; i < lines.length; i++) {
+    if (codeLines.has(i)) continue;
+
     const match = lines[i].match(/^(\s*[-*+])\s+(.+)/);
     if (match) {
       // Collect continuation lines (indented non-bullet lines following a bullet)
       let text = match[2];
       let j = i + 1;
       while (j < lines.length) {
+        if (codeLines.has(j)) break;
         const contLine = lines[j];
         // Continuation: indented, not a new bullet, not blank
         if (contLine.match(/^\s+\S/) && !contLine.match(/^\s*[-*+]\s+/)) {
@@ -148,4 +212,4 @@ function extractBullets(content) {
   return bullets;
 }
 
-module.exports = { parseRepo, extractBullets, parseRuleFile };
+module.exports = { parseRepo, extractBullets, parseRuleFile, getCodeBlockLines };

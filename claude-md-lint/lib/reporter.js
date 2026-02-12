@@ -60,7 +60,8 @@ function formatTerminal(scorecard, options = {}) {
   for (const result of scorecard.results) {
     const icon = STATUS_ICONS[result.status];
     const points = `${c.dim}[${result.score}/${result.maxPoints}]${c.reset}`;
-    lines.push(`  ${icon}  ${points}  ${result.name}`);
+    const customTag = result.custom ? ` ${c.cyan}[custom]${c.reset}` : '';
+    lines.push(`  ${icon}  ${points}  ${result.name}${customTag}`);
     lines.push(`         ${c.dim}${result.message}${c.reset}`);
 
     if (verbose && result.details.length > 0) {
@@ -116,4 +117,107 @@ function formatJSON(scorecard) {
   return JSON.stringify(scorecard, null, 2);
 }
 
-module.exports = { formatTerminal, formatJSON };
+/**
+ * Formats the scorecard as SARIF (Static Analysis Results Interchange Format) v2.1.0.
+ * SARIF is the standard format for static analysis tools and is natively supported
+ * by GitHub Code Scanning.
+ */
+function formatSARIF(scorecard, repoPath) {
+  const sarif = {
+    $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'claude-md-lint',
+            version: '1.0.0',
+            informationUri: 'https://github.com/anthropics/claude-md-lint',
+            rules: scorecard.results.map((r) => ({
+              id: r.name,
+              name: r.name,
+              shortDescription: { text: r.description },
+              defaultConfiguration: {
+                level: severityToSarifLevel(r.severity),
+              },
+              properties: {
+                maxPoints: r.maxPoints,
+              },
+            })),
+          },
+        },
+        results: scorecard.results
+          .filter((r) => r.status !== 'pass')
+          .map((r) => ({
+            ruleId: r.name,
+            level: severityToSarifLevel(r.severity),
+            message: {
+              text: `${r.message} (${r.score}/${r.maxPoints} points)`,
+            },
+            locations: extractSarifLocations(r, repoPath),
+            properties: {
+              score: r.score,
+              maxPoints: r.maxPoints,
+              status: r.status,
+            },
+          })),
+        invocations: [
+          {
+            executionSuccessful: true,
+            properties: {
+              grade: scorecard.grade,
+              score: scorecard.score,
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  return JSON.stringify(sarif, null, 2);
+}
+
+function severityToSarifLevel(severity) {
+  switch (severity) {
+    case 'error': return 'error';
+    case 'warning': return 'warning';
+    case 'info': return 'note';
+    default: return 'note';
+  }
+}
+
+function extractSarifLocations(result, repoPath) {
+  const locations = [];
+  for (const detail of result.details) {
+    const lineMatch = detail.match(/\[(?:line\s+)?(\d+)\]/);
+    if (lineMatch) {
+      locations.push({
+        physicalLocation: {
+          artifactLocation: {
+            uri: 'CLAUDE.md',
+            uriBaseId: '%SRCROOT%',
+          },
+          region: {
+            startLine: parseInt(lineMatch[1], 10),
+          },
+        },
+      });
+    }
+  }
+
+  // If no specific locations found, point to the file itself
+  if (locations.length === 0) {
+    locations.push({
+      physicalLocation: {
+        artifactLocation: {
+          uri: 'CLAUDE.md',
+          uriBaseId: '%SRCROOT%',
+        },
+      },
+    });
+  }
+
+  return locations;
+}
+
+module.exports = { formatTerminal, formatJSON, formatSARIF };

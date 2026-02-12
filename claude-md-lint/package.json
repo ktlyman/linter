@@ -7,9 +7,11 @@
     "claude-md-lint": "./index.js"
   },
   "scripts": {
+    "test": "node --test test/*.test.js",
     "lint": "node index.js .",
     "lint:json": "node index.js . --json",
-    "lint:verbose": "node index.js . --verbose"
+    "lint:verbose": "node index.js . --verbose",
+    "lint:sarif": "node index.js . --sarif"
   },
   "keywords": [
     "claude",
@@ -21,7 +23,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=14.0.0"
+    "node": ">=18.0.0"
   },
   "files": [
     "index.js",

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * Loads all rule modules from the rules/ directory.
+ * Loads all built-in rule modules from the rules/ directory.
  */
 function loadRules() {
   const rulesDir = path.join(__dirname, 'rules');
@@ -13,36 +13,75 @@ function loadRules() {
 }
 
 /**
- * Runs all rules against the parsed context and returns a scorecard.
+ * Loads custom rule modules from an external directory.
  */
-function score(context) {
-  const rules = loadRules();
+function loadCustomRules(rulesDir) {
+  if (!rulesDir || !fs.existsSync(rulesDir)) return [];
+  const resolved = path.resolve(rulesDir);
+  const files = fs.readdirSync(resolved).filter((f) => f.endsWith('.js')).sort();
+  return files.map((f) => {
+    const rule = require(path.join(resolved, f));
+    rule._custom = true;
+    return rule;
+  });
+}
+
+/**
+ * Runs all rules against the parsed context and returns a scorecard.
+ * Supports config overrides for disabling rules and adjusting weights.
+ */
+function score(context, options = {}) {
+  const { config = {}, customRulesDir = null } = options;
+  const ruleConfig = config.rules || {};
+  const ignoredRules = config.ignore || [];
+
+  let rules = loadRules();
+
+  // Load custom rules if a directory was specified
+  if (customRulesDir) {
+    rules = rules.concat(loadCustomRules(customRulesDir));
+  }
+
   const results = [];
   let totalScore = 0;
   let totalMaxPoints = 0;
 
   for (const rule of rules) {
+    // Skip disabled or ignored rules
+    const rc = ruleConfig[rule.name] || {};
+    if (rc.enabled === false || ignoredRules.includes(rule.name)) continue;
+
+    // Allow config to override maxPoints
+    const maxPoints = rc.maxPoints != null ? rc.maxPoints : rule.maxPoints;
+
     const result = rule.check(context);
-    totalMaxPoints += rule.maxPoints;
+    totalMaxPoints += maxPoints;
+
+    // Re-scale score if maxPoints was overridden
+    const scaledScore =
+      rc.maxPoints != null && rule.maxPoints > 0
+        ? Math.round((result.score / rule.maxPoints) * maxPoints)
+        : result.score;
 
     const entry = {
       name: rule.name,
       description: rule.description,
       severity: rule.severity,
-      maxPoints: rule.maxPoints,
-      score: result.score,
+      maxPoints,
+      score: Math.min(scaledScore, maxPoints),
       passed: result.passed,
       message: result.message,
       details: result.details || [],
-      status: getStatus(result, rule),
+      status: getStatus(result, { maxPoints }),
+      custom: rule._custom || false,
     };
 
-    totalScore += result.score;
+    totalScore += entry.score;
     results.push(entry);
   }
 
   // Normalize to 100-point scale
-  const normalizedScore = Math.round((totalScore / totalMaxPoints) * 100);
+  const normalizedScore = totalMaxPoints > 0 ? Math.round((totalScore / totalMaxPoints) * 100) : 0;
   const grade = calculateGrade(normalizedScore);
 
   return {
@@ -153,4 +192,4 @@ function buildFileBreakdown(context) {
   return files;
 }
 
-module.exports = { score, loadRules };
+module.exports = { score, loadRules, loadCustomRules };
