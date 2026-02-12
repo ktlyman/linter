@@ -1,0 +1,30 @@
+{
+  "name": "claude-md-lint",
+  "version": "1.0.0",
+  "description": "Linter and scorer for CLAUDE.md documentation architecture in agent-maintained codebases",
+  "main": "index.js",
+  "bin": {
+    "claude-md-lint": "./index.js"
+  },
+  "scripts": {
+    "lint": "node index.js .",
+    "lint:json": "node index.js . --json",
+    "lint:verbose": "node index.js . --verbose"
+  },
+  "keywords": [
+    "claude",
+    "lint",
+    "markdown",
+    "documentation",
+    "ai",
+    "agent"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "files": [
+    "index.js",
+    "lib/"
+  ]
+}
