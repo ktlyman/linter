@@ -57,3 +57,4 @@
 - You SHOULD lint this project against itself after every change: `node index.js .`
 - You SHOULD verify the project scores an A grade on self-lint
 - You MUST check both `--json` and `--verbose` flags produce valid output
+- After making any changes to CLAUDE.md or files in `.claude/rules/`, you MUST run `node index.js .` and ensure the score remains an A; if it drops, fix the issues before proceeding
