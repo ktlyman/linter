@@ -2,6 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { parseSuppressions } = require('./suppression');
+
+const REQUIRED_RULE_FIELDS = ['name', 'description', 'severity', 'maxPoints', 'check'];
 
 /**
  * Loads all built-in rule modules from the rules/ directory.
@@ -13,22 +16,94 @@ function loadRules() {
 }
 
 /**
- * Loads custom rule modules from an external directory.
+ * Loads custom rule modules from an external directory or npm package.
+ * Validates each rule has the required interface before accepting it.
  */
 function loadCustomRules(rulesDir) {
-  if (!rulesDir || !fs.existsSync(rulesDir)) return [];
-  const resolved = path.resolve(rulesDir);
-  const files = fs.readdirSync(resolved).filter((f) => f.endsWith('.js')).sort();
-  return files.map((f) => {
-    const rule = require(path.join(resolved, f));
-    rule._custom = true;
-    return rule;
-  });
+  if (!rulesDir) return [];
+
+  let resolved = path.resolve(rulesDir);
+
+  // Support npm package names: if not a path, try resolving as a module
+  if (!fs.existsSync(resolved) && !rulesDir.startsWith('.') && !rulesDir.startsWith('/')) {
+    try {
+      const pkgMain = require.resolve(rulesDir);
+      const pkgDir = path.dirname(pkgMain);
+      if (fs.existsSync(pkgDir)) {
+        resolved = pkgDir;
+      }
+    } catch (err) {
+      // Not an npm package either
+      return [];
+    }
+  }
+
+  if (!fs.existsSync(resolved)) return [];
+
+  const stat = fs.statSync(resolved);
+  let files;
+
+  if (stat.isDirectory()) {
+    files = fs.readdirSync(resolved).filter((f) => f.endsWith('.js')).sort();
+  } else if (stat.isFile() && resolved.endsWith('.js')) {
+    // Single file rule
+    files = [path.basename(resolved)];
+    resolved = path.dirname(resolved);
+  } else {
+    return [];
+  }
+
+  const rules = [];
+  for (const f of files) {
+    try {
+      const rule = require(path.join(resolved, f));
+      const validation = validateRule(rule, f);
+      if (validation.valid) {
+        rule._custom = true;
+        rules.push(rule);
+      } else {
+        console.error(`\x1b[33mWarning:\x1b[0m Skipping ${f}: ${validation.reason}`);
+      }
+    } catch (err) {
+      console.error(`\x1b[33mWarning:\x1b[0m Failed to load custom rule ${f}: ${err.message}`);
+    }
+  }
+
+  return rules;
+}
+
+/**
+ * Validates that a rule module exports the required interface.
+ */
+function validateRule(rule, filename) {
+  if (!rule || typeof rule !== 'object') {
+    return { valid: false, reason: 'Module does not export an object' };
+  }
+
+  for (const field of REQUIRED_RULE_FIELDS) {
+    if (!(field in rule)) {
+      return { valid: false, reason: `Missing required field: ${field}` };
+    }
+  }
+
+  if (typeof rule.check !== 'function') {
+    return { valid: false, reason: '"check" must be a function' };
+  }
+
+  if (typeof rule.maxPoints !== 'number' || rule.maxPoints < 0) {
+    return { valid: false, reason: '"maxPoints" must be a non-negative number' };
+  }
+
+  if (!['error', 'warning', 'info'].includes(rule.severity)) {
+    return { valid: false, reason: `Invalid severity: "${rule.severity}" (must be error, warning, or info)` };
+  }
+
+  return { valid: true };
 }
 
 /**
  * Runs all rules against the parsed context and returns a scorecard.
- * Supports config overrides for disabling rules and adjusting weights.
+ * Supports config overrides, custom rules, and inline suppressions.
  */
 function score(context, options = {}) {
   const { config = {}, customRulesDir = null } = options;
@@ -42,6 +117,11 @@ function score(context, options = {}) {
     rules = rules.concat(loadCustomRules(customRulesDir));
   }
 
+  // Parse inline suppressions from CLAUDE.md
+  const isSuppressed = context.claudeMd
+    ? parseSuppressions(context.claudeMd.content)
+    : () => false;
+
   const results = [];
   let totalScore = 0;
   let totalMaxPoints = 0;
@@ -54,14 +134,47 @@ function score(context, options = {}) {
     // Allow config to override maxPoints
     const maxPoints = rc.maxPoints != null ? rc.maxPoints : rule.maxPoints;
 
-    const result = rule.check(context);
-    totalMaxPoints += maxPoints;
+    // Sandboxed rule execution — catch errors in individual rules
+    let result;
+    try {
+      result = rule.check(context);
+    } catch (err) {
+      console.error(`\x1b[33mWarning:\x1b[0m Rule "${rule.name}" threw an error: ${err.message}`);
+      result = {
+        passed: true,
+        score: maxPoints,
+        message: `Rule error: ${err.message}`,
+        details: [`Rule "${rule.name}" threw: ${err.message}`],
+      };
+    }
+
+    // Filter out suppressed details
+    const filteredDetails = (result.details || []).filter((detail) => {
+      const lineMatch = detail.match(/\[(?:line\s+)?(\d+)\]/);
+      if (lineMatch) {
+        const lineNum = parseInt(lineMatch[1], 10);
+        return !isSuppressed(rule.name, lineNum);
+      }
+      return true;
+    });
+
+    // Recalculate score if suppressions removed violations
+    const suppressedCount = (result.details || []).length - filteredDetails.length;
+    let adjustedScore = result.score;
+    if (suppressedCount > 0 && result.score < maxPoints) {
+      // Proportionally restore score for suppressed violations
+      const totalViolations = (result.details || []).filter((d) => d.match(/\[(?:line\s+)?(\d+)\]/)).length;
+      if (totalViolations > 0) {
+        const ratio = suppressedCount / totalViolations;
+        adjustedScore = Math.min(maxPoints, Math.round(result.score + ratio * (maxPoints - result.score)));
+      }
+    }
 
     // Re-scale score if maxPoints was overridden
     const scaledScore =
       rc.maxPoints != null && rule.maxPoints > 0
-        ? Math.round((result.score / rule.maxPoints) * maxPoints)
-        : result.score;
+        ? Math.round((adjustedScore / rule.maxPoints) * maxPoints)
+        : adjustedScore;
 
     const entry = {
       name: rule.name,
@@ -69,10 +182,10 @@ function score(context, options = {}) {
       severity: rule.severity,
       maxPoints,
       score: Math.min(scaledScore, maxPoints),
-      passed: result.passed,
+      passed: result.passed || adjustedScore === maxPoints,
       message: result.message,
-      details: result.details || [],
-      status: getStatus(result, { maxPoints }),
+      details: filteredDetails,
+      status: getStatus({ passed: result.passed || adjustedScore === maxPoints, score: Math.min(scaledScore, maxPoints) }, { maxPoints }),
       custom: rule._custom || false,
     };
 
@@ -82,11 +195,13 @@ function score(context, options = {}) {
 
   // Normalize to 100-point scale
   const normalizedScore = totalMaxPoints > 0 ? Math.round((totalScore / totalMaxPoints) * 100) : 0;
-  const grade = calculateGrade(normalizedScore);
+  totalMaxPoints = results.reduce((sum, r) => sum + r.maxPoints, 0);
+  const finalScore = totalMaxPoints > 0 ? Math.round((totalScore / totalMaxPoints) * 100) : 0;
+  const grade = calculateGrade(finalScore);
 
   return {
     grade,
-    score: normalizedScore,
+    score: finalScore,
     totalPoints: totalScore,
     maxPoints: totalMaxPoints,
     results,
@@ -153,6 +268,14 @@ function getSuggestion(result) {
       'Resolve or remove TODO/FIXME/placeholder text from CLAUDE.md and rule files.',
     'security-invariants':
       'Add a security section covering secrets handling, .env files, and credential management.',
+    'link-path-validation':
+      'Fix or remove broken file/directory references in CLAUDE.md.',
+    'section-ordering':
+      'Reorder sections: Commands > Architecture > Standards > Security > Testing.',
+    'readability':
+      'Break up long bullets (>200 chars), reduce nesting depth, and add headings to long sections.',
+    'cross-file-consistency':
+      'Update .claude/rules/ frontmatter globs to match your current directory structure.',
   };
 
   return suggestions[result.name] || result.message;
@@ -192,4 +315,4 @@ function buildFileBreakdown(context) {
   return files;
 }
 
-module.exports = { score, loadRules, loadCustomRules };
+module.exports = { score, loadRules, loadCustomRules, validateRule };

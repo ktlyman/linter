@@ -8,7 +8,7 @@ const path = require('path');
  * for a given repository path. Supports recursive discovery for monorepos.
  */
 function parseRepo(repoPath, options = {}) {
-  const { recursive = false } = options;
+  const { recursive = false, depth = 1 } = options;
 
   const context = {
     repoPath: path.resolve(repoPath),
@@ -62,7 +62,7 @@ function parseRepo(repoPath, options = {}) {
 
   // Monorepo: discover CLAUDE.md files in subdirectories
   if (recursive) {
-    context.subprojects = discoverSubprojects(context.repoPath);
+    context.subprojects = discoverSubprojects(context.repoPath, depth);
   }
 
   return context;
@@ -83,31 +83,129 @@ function readMdFile(filePath, repoPath) {
 }
 
 /**
- * Discovers subdirectories that contain their own CLAUDE.md files (one level deep).
+ * Discovers subdirectories that contain their own CLAUDE.md files.
+ * Supports configurable depth and detects workspaces from package.json/pnpm-workspace.yaml/Cargo.toml.
  */
-function discoverSubprojects(repoPath) {
+function discoverSubprojects(repoPath, maxDepth) {
+  // First try workspace-aware discovery
+  const workspaceDirs = detectWorkspaces(repoPath);
+  if (workspaceDirs.length > 0) {
+    const subprojects = [];
+    for (const dir of workspaceDirs) {
+      const subClaudeMd = path.join(dir, 'CLAUDE.md');
+      if (fs.existsSync(subClaudeMd)) {
+        subprojects.push({
+          name: path.basename(dir),
+          path: dir,
+          relativePath: path.relative(repoPath, dir),
+          context: parseRepo(dir, { recursive: false }),
+        });
+      }
+    }
+    return subprojects;
+  }
+
+  // Fall back to directory scanning with configurable depth
+  return scanForSubprojects(repoPath, repoPath, maxDepth, 0);
+}
+
+function scanForSubprojects(rootPath, currentPath, maxDepth, currentDepth) {
+  if (currentDepth >= maxDepth) return [];
   const subprojects = [];
   try {
-    const entries = fs.readdirSync(repoPath, { withFileTypes: true });
+    const entries = fs.readdirSync(currentPath, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
 
-      const subPath = path.join(repoPath, entry.name);
+      const subPath = path.join(currentPath, entry.name);
       const subClaudeMd = path.join(subPath, 'CLAUDE.md');
       if (fs.existsSync(subClaudeMd)) {
         subprojects.push({
           name: entry.name,
           path: subPath,
-          relativePath: entry.name,
+          relativePath: path.relative(rootPath, subPath),
           context: parseRepo(subPath, { recursive: false }),
         });
+      }
+
+      // Recurse deeper
+      if (currentDepth + 1 < maxDepth) {
+        subprojects.push(...scanForSubprojects(rootPath, subPath, maxDepth, currentDepth + 1));
       }
     }
   } catch (err) {
     // Silently skip unreadable directories
   }
   return subprojects;
+}
+
+/**
+ * Detects workspace member directories from common monorepo config files.
+ */
+function detectWorkspaces(repoPath) {
+  const dirs = [];
+
+  // npm/yarn workspaces from package.json
+  const pkgPath = path.join(repoPath, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const workspaces = Array.isArray(pkg.workspaces) ? pkg.workspaces :
+        (pkg.workspaces && Array.isArray(pkg.workspaces.packages)) ? pkg.workspaces.packages : [];
+      for (const pattern of workspaces) {
+        // Simple glob: packages/* -> list directories in packages/
+        const clean = pattern.replace(/\/\*$/, '');
+        const dirPath = path.join(repoPath, clean);
+        if (fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory()) {
+          if (pattern.endsWith('/*')) {
+            const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+            for (const entry of entries) {
+              if (entry.isDirectory() && !entry.name.startsWith('.')) {
+                dirs.push(path.join(dirPath, entry.name));
+              }
+            }
+          } else {
+            dirs.push(dirPath);
+          }
+        }
+      }
+    } catch (err) {
+      // Ignore parse errors
+    }
+  }
+
+  // pnpm-workspace.yaml (simple detection without YAML parser)
+  const pnpmWs = path.join(repoPath, 'pnpm-workspace.yaml');
+  if (fs.existsSync(pnpmWs) && dirs.length === 0) {
+    try {
+      const content = fs.readFileSync(pnpmWs, 'utf8');
+      const matches = content.match(/-\s+['"]?([^'"#\n]+)/g);
+      if (matches) {
+        for (const m of matches) {
+          const pattern = m.replace(/^-\s+['"]?/, '').replace(/['"]?\s*$/, '').trim();
+          const clean = pattern.replace(/\/\*$/, '');
+          const dirPath = path.join(repoPath, clean);
+          if (fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory()) {
+            if (pattern.endsWith('/*')) {
+              const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+              for (const entry of entries) {
+                if (entry.isDirectory() && !entry.name.startsWith('.')) {
+                  dirs.push(path.join(dirPath, entry.name));
+                }
+              }
+            } else {
+              dirs.push(dirPath);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      // Ignore
+    }
+  }
+
+  return dirs;
 }
 
 /**

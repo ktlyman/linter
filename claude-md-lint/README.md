@@ -27,14 +27,19 @@ npx claude-md-lint --verbose
 # Auto-fix common issues
 npx claude-md-lint --fix
 
+# Preview fixes without applying
+npx claude-md-lint --fix --dry-run
+
 # Fail CI if score drops below threshold
 npx claude-md-lint --fail-under 90
 
-# Load custom rules from a directory
+# Load custom rules from a directory or npm package
 npx claude-md-lint --rules-dir ./my-rules
+npx claude-md-lint --rules-dir @myorg/claude-lint-rules
 
 # Lint monorepo (discovers CLAUDE.md in subdirectories)
 npx claude-md-lint --recursive
+npx claude-md-lint --recursive --depth 3
 
 # Save/compare score baselines
 npx claude-md-lint --baseline-save
@@ -42,6 +47,19 @@ npx claude-md-lint --baseline-compare
 
 # Generate a CLAUDE.md scaffold for a new project
 npx claude-md-lint --init
+
+# Explain a rule in detail
+npx claude-md-lint --explain context-budget
+npx claude-md-lint --explain              # list all rules
+
+# Watch mode — re-lint on file changes
+npx claude-md-lint --watch
+
+# Start LSP server for editor integration
+npx claude-md-lint --lsp
+
+# Post scorecard as GitHub PR comment
+npx claude-md-lint --github-comment
 ```
 
 ## Rules Checked
@@ -58,6 +76,25 @@ npx claude-md-lint --init
 | directory-structure | 10 | Rule files have descriptive names and valid frontmatter |
 | staleness-signals | 5 | No TODOs, FIXMEs, or placeholders |
 | security-invariants | 10 | Secrets/credentials handling is documented |
+| link-path-validation | 5 | File/directory paths in CLAUDE.md actually exist |
+| section-ordering | 5 | Sections follow canonical order (Commands > Architecture > Standards > Security) |
+| readability | 5 | No overly long bullets, deep nesting, or walls of text |
+| cross-file-consistency | 5 | Frontmatter globs in .claude/rules/ match real paths |
+
+## Inline Suppressions
+
+Suppress specific rules using HTML comments in your CLAUDE.md:
+
+```markdown
+<!-- lint-disable staleness-signals -->
+- TODO: this is intentionally left here
+<!-- lint-enable staleness-signals -->
+
+<!-- lint-disable-next-line instruction-signaling -->
+- This bullet intentionally lacks MUST/SHOULD
+
+- This line has an inline suppression <!-- lint-disable-line context-budget -->
+```
 
 ## Configuration
 
@@ -92,9 +129,25 @@ module.exports = {
 };
 ```
 
+Rules can also be published as npm packages and loaded by name:
+
+```bash
+npx claude-md-lint --rules-dir @myorg/claude-lint-rules
+```
+
+## Editor Integration (LSP)
+
+The `--lsp` flag starts a Language Server Protocol server over stdin/stdout. This provides real-time diagnostics in editors that support LSP (VS Code, Neovim, etc.).
+
+## Watch Mode
+
+The `--watch` flag monitors CLAUDE.md, README.md, `.claude/`, and config files for changes, automatically re-linting on save with a 300ms debounce.
+
 ## CI Integration
 
 Use `--fail-under` and `--sarif` for CI pipelines. A GitHub Action workflow is included at `.github/workflows/claude-md-lint.yml`.
+
+Use `--github-comment` to automatically post the scorecard as a comment on the current PR (requires the `gh` CLI).
 
 A pre-commit hook config is also available at `.pre-commit-hooks.yaml`.
 

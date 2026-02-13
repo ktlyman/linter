@@ -11,13 +11,17 @@
 ## Architecture
 
 - The CLI entry point is `index.js` — it parses args and orchestrates parsing, scoring, and reporting
-- `lib/parser.js` reads the repo structure (CLAUDE.md, README.md, .claude/rules/) with monorepo support
+- `lib/parser.js` reads the repo structure (CLAUDE.md, README.md, rule files) with monorepo support
 - `lib/scorer.js` loads all rule modules (built-in and custom) and aggregates results into a letter grade
 - `lib/reporter.js` formats output for terminal (ANSI), JSON, or SARIF
-- `lib/config.js` loads optional `.claude-lint.json` configuration
+- `lib/config.js` loads optional JSON or JS configuration files for rule overrides
 - `lib/fixer.js` applies automatic fixes for common issues (--fix)
 - `lib/baseline.js` saves and compares score baselines for trend tracking
 - `lib/init.js` generates CLAUDE.md scaffolds based on detected project characteristics
+- `lib/suppression.js` parses inline lint-disable comments for rule suppression
+- `lib/explain.js` provides detailed rule explanations and examples
+- `lib/watch.js` watches for file changes and re-runs the linter automatically
+- `lib/lsp.js` implements a minimal Language Server Protocol server for editor integration
 - Each rule lives in its own file under `lib/rules/` and exports a standard interface
 
 ## Rule Module Interface
@@ -25,22 +29,22 @@
 - Each rule MUST export: `name`, `description`, `severity`, `maxPoints`, and `check(context)`
 - The `check` function MUST return `{ passed, score, message, details }`
 - Severity MUST be one of: `error`, `warning`, `info`
-- `maxPoints` SHOULD reflect the rule's relative importance (total across all rules sums to 100)
+- `maxPoints` SHOULD reflect the rule's relative importance (total across all rules sums to 120)
 
 ## Code Standards
 
 - You MUST use `'use strict'` at the top of every JS file
 - You MUST use zero external dependencies — only Node built-ins (fs, path)
-- You MUST NOT introduce dependencies in package.json; instead, use built-in modules
+- You MUST NOT introduce dependencies in `package.json`; instead, use built-in modules
 - You SHOULD keep functions small and focused on a single responsibility
 - You SHOULD use descriptive variable names; prefer clarity over brevity
 
 ## Adding New Rules
 
 - You MUST place new rule files in `lib/rules/` with a descriptive kebab-case filename
-- You MUST NOT use generic filenames like `rule1.js` or `misc.js`; instead, name the file after the rule's purpose
+- You MUST NOT use generic filenames; instead, name the file after the rule's purpose
 - You SHOULD follow existing rule modules as templates
-- New rules MUST be automatically discovered by `scorer.js` (no manual registration needed)
+- New rules MUST be automatically discovered by the scorer (no manual registration needed)
 
 ## Error Handling
 
@@ -64,4 +68,4 @@
 - You SHOULD verify the project scores an A grade on self-lint
 - You MUST check both `--json` and `--verbose` flags produce valid output
 - You MUST run `node --test test/*.test.js` and ensure all tests pass before committing
-- After making any changes to CLAUDE.md or files in `.claude/rules/`, you MUST run `node index.js .` and ensure the score remains an A; if it drops, fix the issues before proceeding
+- After making any changes to CLAUDE.md or rule files, you MUST run `node index.js .` and ensure the score remains an A; if it drops, fix the issues before proceeding

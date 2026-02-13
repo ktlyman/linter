@@ -34,10 +34,10 @@ describe('loadRules', () => {
     }
   });
 
-  it('rules sum to 100 maxPoints', () => {
+  it('rules sum to 120 maxPoints', () => {
     const rules = loadRules();
     const total = rules.reduce((sum, r) => sum + r.maxPoints, 0);
-    assert.equal(total, 100);
+    assert.equal(total, 120);
   });
 });
 
