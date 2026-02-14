@@ -1,5 +1,4 @@
 name: claude-md-lint
-description: Lint and score CLAUDE.md documentation architecture
 
 on:
   push:
@@ -10,6 +9,11 @@ on:
     paths:
       - 'CLAUDE.md'
       - '.claude/**'
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
 
 jobs:
   lint:
