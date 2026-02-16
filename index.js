@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { parseRepo } = require('./lib/parser');
 const { score } = require('./lib/scorer');
 const { formatTerminal, formatJSON, formatSARIF, formatMarkdown } = require('./lib/reporter');
@@ -152,34 +154,13 @@ function main() {
     } else {
       console.error(`\x1b[33m⚠\x1b[0m ${result.message}`);
     }
-    // Also generate CI template if --ci was specified with --init
-    if (ciProvider) {
-      const template = generateCITemplate(ciProvider);
-      const filename = getCITemplateFilename(ciProvider);
-      if (template && filename) {
-        const ciPath = path.join(repoPath, filename);
-        const fs = require('fs');
-        fs.mkdirSync(path.dirname(ciPath), { recursive: true });
-        fs.writeFileSync(ciPath, template, 'utf8');
-        console.log(`\x1b[32m✓\x1b[0m Generated CI template: ${filename}`);
-      }
-    }
+    if (ciProvider) writeCITemplate(repoPath, ciProvider);
     process.exit(result.created ? 0 : 1);
   }
 
   // Handle standalone --ci (without --init)
   if (ciProvider && !doInit) {
-    const template = generateCITemplate(ciProvider);
-    const filename = getCITemplateFilename(ciProvider);
-    if (template && filename) {
-      const ciPath = path.join(repoPath, filename);
-      const fs = require('fs');
-      fs.mkdirSync(path.dirname(ciPath), { recursive: true });
-      fs.writeFileSync(ciPath, template, 'utf8');
-      console.log(`\x1b[32m✓\x1b[0m Generated CI template: ${filename}`);
-    } else {
-      console.error(`\x1b[31mError:\x1b[0m Unknown CI provider: ${ciProvider}`);
-    }
+    writeCITemplate(repoPath, ciProvider);
     process.exit(0);
   }
 
@@ -345,12 +326,25 @@ function runLint(repoPath, opts) {
 }
 
 /**
+ * Writes a CI template file to the repo.
+ */
+function writeCITemplate(repoPath, provider) {
+  const template = generateCITemplate(provider);
+  const filename = getCITemplateFilename(provider);
+  if (template && filename) {
+    const ciPath = path.join(repoPath, filename);
+    fs.mkdirSync(path.dirname(ciPath), { recursive: true });
+    fs.writeFileSync(ciPath, template, 'utf8');
+    console.log(`\x1b[32m✓\x1b[0m Generated CI template: ${filename}`);
+  } else {
+    console.error(`\x1b[31mError:\x1b[0m Unknown CI provider: ${provider}`);
+  }
+}
+
+/**
  * Posts the scorecard as a GitHub PR comment using the gh CLI.
  */
 function postGithubComment(scorecard) {
-  const { execSync } = require('child_process');
-
-  const failedRules = scorecard.results.filter((r) => r.status !== 'pass');
   const lines = [
     `## claude-md-lint: ${scorecard.grade} (${scorecard.score}/100)`,
     '',
@@ -373,10 +367,10 @@ function postGithubComment(scorecard) {
   const body = lines.join('\n');
 
   try {
-    // Detect current PR number
-    const prNumber = execSync('gh pr view --json number -q .number 2>/dev/null', { encoding: 'utf8' }).trim();
+    // Detect current PR number using execFileSync to avoid shell injection
+    const prNumber = execFileSync('gh', ['pr', 'view', '--json', 'number', '-q', '.number'], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
     if (prNumber) {
-      execSync(`gh pr comment ${prNumber} --body ${JSON.stringify(body)}`, { encoding: 'utf8' });
+      execFileSync('gh', ['pr', 'comment', prNumber, '--body', body], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
       console.log(`\x1b[32m✓\x1b[0m Posted scorecard comment to PR #${prNumber}`);
     } else {
       console.error('\x1b[33m⚠\x1b[0m No PR found for current branch. Skipping --github-comment.');

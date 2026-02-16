@@ -133,6 +133,16 @@ describe('resolveExtends', () => {
     const result = resolveExtends('does-not-exist', '/tmp');
     assert.equal(result, null);
   });
+
+  it('rejects absolute paths', () => {
+    const result = resolveExtends('/etc/passwd', '/tmp/repo');
+    assert.equal(result, null);
+  });
+
+  it('rejects path traversal outside repo', () => {
+    const result = resolveExtends('../../etc/passwd', '/tmp/repo');
+    assert.equal(result, null);
+  });
 });
 
 describe('PRESETS', () => {
