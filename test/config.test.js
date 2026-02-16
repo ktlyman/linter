@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { loadConfig, DEFAULT_CONFIG } = require('../lib/config');
+const { loadConfig, DEFAULT_CONFIG, PRESETS, resolveExtends } = require('../lib/config');
 
 function makeTmpDir(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-lint-config-'));
@@ -52,5 +52,93 @@ describe('loadConfig', () => {
     const dir = makeTmpDir({ '.claude-lint.json': '{ broken json' });
     const config = loadConfig(dir);
     assert.ok(config._configError);
+  });
+
+  it('applies extends with built-in preset name', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({ extends: 'strict' }),
+    });
+    const config = loadConfig(dir);
+    assert.equal(config.thresholds.contextBudgetLines, 120);
+    assert.equal(config.rules['context-budget'].maxPoints, 15);
+  });
+
+  it('applies extends with relaxed preset', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({ extends: 'relaxed' }),
+    });
+    const config = loadConfig(dir);
+    assert.equal(config.thresholds.contextBudgetLines, 250);
+    assert.equal(config.rules['staleness-signals'].enabled, false);
+  });
+
+  it('allows user overrides on top of extends', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({
+        extends: 'strict',
+        thresholds: { contextBudgetLines: 999 },
+      }),
+    });
+    const config = loadConfig(dir);
+    // User override wins
+    assert.equal(config.thresholds.contextBudgetLines, 999);
+    // Preset values still present for non-overridden fields
+    assert.equal(config.rules['context-budget'].maxPoints, 15);
+  });
+
+  it('supports extends as array', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({
+        extends: ['recommended', 'strict'],
+      }),
+    });
+    const config = loadConfig(dir);
+    // strict overrides recommended
+    assert.equal(config.thresholds.contextBudgetLines, 120);
+  });
+
+  it('supports extends from a file path', () => {
+    const dir = makeTmpDir({
+      'base-config.json': JSON.stringify({
+        thresholds: { contextBudgetLines: 175 },
+        rules: { 'readability': { maxPoints: 20 } },
+      }),
+      '.claude-lint.json': JSON.stringify({
+        extends: './base-config.json',
+      }),
+    });
+    const config = loadConfig(dir);
+    assert.equal(config.thresholds.contextBudgetLines, 175);
+    assert.equal(config.rules['readability'].maxPoints, 20);
+  });
+
+  it('reports error for unknown extends value', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({ extends: 'nonexistent-preset' }),
+    });
+    const config = loadConfig(dir);
+    assert.ok(config._configError);
+    assert.ok(config._configError.includes('nonexistent-preset'));
+  });
+});
+
+describe('resolveExtends', () => {
+  it('returns preset for known name', () => {
+    const result = resolveExtends('strict', '/tmp');
+    assert.ok(result);
+    assert.equal(result.thresholds.contextBudgetLines, 120);
+  });
+
+  it('returns null for unknown name', () => {
+    const result = resolveExtends('does-not-exist', '/tmp');
+    assert.equal(result, null);
+  });
+});
+
+describe('PRESETS', () => {
+  it('includes recommended, strict, and relaxed', () => {
+    assert.ok(PRESETS.recommended);
+    assert.ok(PRESETS.strict);
+    assert.ok(PRESETS.relaxed);
   });
 });

@@ -58,8 +58,68 @@ describe('parseRepo', () => {
     });
     const ctx = parseRepo(dir, { recursive: true });
     assert.ok(ctx.subprojects.length > 0 || ctx.claudeMd);
-    // Subprojects are one level deep so packages/ won't be found directly,
-    // but 'packages' dir would be checked
+  });
+
+  it('detects .cursorrules as agent file', () => {
+    const dir = makeTmpDir({ '.cursorrules': '# Cursor Rules\n- Use TypeScript\n' });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.ok(ctx.claudeMd);
+    assert.equal(ctx.detectedFormat, 'cursorrules');
+    assert.ok(ctx.agentFiles.length >= 1);
+  });
+
+  it('detects .github/copilot-instructions.md', () => {
+    const dir = makeTmpDir({ '.github/copilot-instructions.md': '# Copilot\n- Rule 1\n' });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.ok(ctx.claudeMd);
+    assert.equal(ctx.detectedFormat, 'copilot');
+  });
+
+  it('detects .windsurfrules', () => {
+    const dir = makeTmpDir({ '.windsurfrules': '# Windsurf\n- Rule 1\n' });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.ok(ctx.claudeMd);
+    assert.equal(ctx.detectedFormat, 'windsurf');
+  });
+
+  it('prefers CLAUDE.md over other formats in auto mode', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# Claude\n',
+      '.cursorrules': '# Cursor\n',
+    });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.equal(ctx.detectedFormat, 'claude');
+    assert.equal(ctx.agentFiles.length, 2);
+  });
+
+  it('respects explicit format selection', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# Claude\n',
+      '.cursorrules': '# Cursor\n',
+    });
+    const ctx = parseRepo(dir, { format: 'cursorrules' });
+    assert.equal(ctx.detectedFormat, 'cursorrules');
+    assert.ok(ctx.claudeMd.relativePath === '.cursorrules');
+  });
+
+  it('returns null claudeMd when no agent files exist', () => {
+    const dir = makeTmpDir({ 'README.md': '# Project\n' });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.equal(ctx.claudeMd, null);
+  });
+
+  it('populates agentFiles with all detected formats', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# Claude\n',
+      '.cursorrules': '# Cursor\n',
+      '.windsurfrules': '# Windsurf\n',
+    });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.equal(ctx.agentFiles.length, 3);
+    const formats = ctx.agentFiles.map((f) => f.format);
+    assert.ok(formats.includes('claude'));
+    assert.ok(formats.includes('cursorrules'));
+    assert.ok(formats.includes('windsurf'));
   });
 });
 
