@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { generateScaffold, detectProject, initProject } = require('../lib/init');
+const { generateScaffold, detectProject, initProject, generateCITemplate, getCITemplateFilename } = require('../lib/init');
 
 function makeTmpDir(files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-lint-init-'));
@@ -70,5 +70,54 @@ describe('initProject', () => {
     const result = initProject(dir);
     assert.ok(!result.created);
     assert.ok(result.message.includes('already exists'));
+  });
+});
+
+describe('generateCITemplate', () => {
+  it('generates GitHub Actions YAML', () => {
+    const template = generateCITemplate('github');
+    assert.ok(template);
+    assert.ok(template.includes('runs-on: ubuntu-latest'));
+    assert.ok(template.includes('claude-md-lint'));
+    assert.ok(template.includes('security-events: write'));
+  });
+
+  it('generates GitLab CI YAML', () => {
+    const template = generateCITemplate('gitlab');
+    assert.ok(template);
+    assert.ok(template.includes('image: node:20-slim'));
+    assert.ok(template.includes('npx claude-md-lint'));
+  });
+
+  it('generates Bitbucket Pipelines YAML', () => {
+    const template = generateCITemplate('bitbucket');
+    assert.ok(template);
+    assert.ok(template.includes('pipelines:'));
+    assert.ok(template.includes('npx claude-md-lint'));
+  });
+
+  it('generates CircleCI YAML', () => {
+    const template = generateCITemplate('circle');
+    assert.ok(template);
+    assert.ok(template.includes('version: 2.1'));
+    assert.ok(template.includes('npx claude-md-lint'));
+  });
+
+  it('returns null for unknown provider', () => {
+    const template = generateCITemplate('jenkins');
+    assert.equal(template, null);
+  });
+});
+
+describe('getCITemplateFilename', () => {
+  it('returns correct paths for all providers', () => {
+    assert.equal(getCITemplateFilename('github'), '.github/workflows/claude-md-lint.yml');
+    assert.equal(getCITemplateFilename('gitlab'), '.gitlab-ci.yml');
+    assert.equal(getCITemplateFilename('bitbucket'), 'bitbucket-pipelines.yml');
+    assert.equal(getCITemplateFilename('circle'), '.circleci/config.yml');
+  });
+
+  it('returns null for unknown provider', () => {
+    assert.equal(getCITemplateFilename('unknown'), null);
   });
 });

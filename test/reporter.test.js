@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { formatTerminal, formatJSON, formatSARIF } = require('../lib/reporter');
+const { formatTerminal, formatJSON, formatSARIF, formatMarkdown } = require('../lib/reporter');
 
 function makeScorecardFixture() {
   return {
@@ -99,5 +99,49 @@ describe('formatSARIF', () => {
     const parsed = JSON.parse(output);
     const loc = parsed.runs[0].results[0].locations[0];
     assert.equal(loc.physicalLocation.region.startLine, 5);
+  });
+});
+
+describe('formatMarkdown', () => {
+  it('produces valid markdown with grade header', () => {
+    const output = formatMarkdown(makeScorecardFixture());
+    assert.ok(output.includes('## claude-md-lint: B (85/100)'));
+  });
+
+  it('includes rules table', () => {
+    const output = formatMarkdown(makeScorecardFixture());
+    assert.ok(output.includes('| Rule | Score | Status |'));
+    assert.ok(output.includes('| test-rule |'));
+    assert.ok(output.includes(':warning:'));
+    assert.ok(output.includes(':white_check_mark:'));
+  });
+
+  it('includes files section', () => {
+    const output = formatMarkdown(makeScorecardFixture());
+    assert.ok(output.includes('### Files'));
+    assert.ok(output.includes('CLAUDE.md'));
+  });
+
+  it('includes suggestions', () => {
+    const output = formatMarkdown(makeScorecardFixture());
+    assert.ok(output.includes('### Top Suggestions'));
+    assert.ok(output.includes('Fix the thing'));
+  });
+
+  it('shows diff mode info when present', () => {
+    const sc = makeScorecardFixture();
+    sc.diffMode = true;
+    sc.diffBase = 'main';
+    sc.changedLineCount = 5;
+    const output = formatMarkdown(sc);
+    assert.ok(output.includes('diff mode'));
+    assert.ok(output.includes('main'));
+  });
+
+  it('shows detected format when not claude', () => {
+    const sc = makeScorecardFixture();
+    sc.detectedFormat = 'cursorrules';
+    const output = formatMarkdown(sc);
+    assert.ok(output.includes('Cursor'));
   });
 });

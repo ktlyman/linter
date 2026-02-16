@@ -109,4 +109,84 @@ describe('applyFixes', () => {
     const names = budgetFix.extractedFiles.map((f) => f.name);
     assert.ok(names.some((n) => n.includes('code-standards')));
   });
+
+  it('reorders sections to canonical order', () => {
+    const content = [
+      '# Project',
+      '',
+      '## Security',
+      '- MUST NOT expose secrets',
+      '',
+      '## Commands',
+      '- MUST run tests',
+      '',
+      '## Architecture',
+      '- Main entry is index.js',
+    ].join('\n');
+    const ctx = makeContext(content);
+    const results = [
+      { name: 'section-ordering', score: 1, maxPoints: 5 },
+    ];
+    const { content: fixed, fixes } = applyFixes(ctx, results);
+    assert.ok(fixes.length > 0);
+    const lines = fixed.split('\n');
+    const cmdIdx = lines.findIndex((l) => l.includes('## Commands'));
+    const archIdx = lines.findIndex((l) => l.includes('## Architecture'));
+    const secIdx = lines.findIndex((l) => l.includes('## Security'));
+    assert.ok(cmdIdx < archIdx);
+    assert.ok(archIdx < secIdx);
+  });
+
+  it('does not reorder already-sorted sections', () => {
+    const content = [
+      '# Project',
+      '',
+      '## Commands',
+      '- MUST run tests',
+      '',
+      '## Security',
+      '- MUST NOT expose secrets',
+    ].join('\n');
+    const ctx = makeContext(content);
+    const results = [
+      { name: 'section-ordering', score: 3, maxPoints: 5 },
+    ];
+    const { fixes } = applyFixes(ctx, results);
+    const orderFix = fixes.find((f) => f.rule === 'section-ordering');
+    assert.equal(orderFix, undefined);
+  });
+
+  it('breaks long bullets at clause boundaries', () => {
+    const longBullet = '- ' + 'A'.repeat(100) + '; ' + 'B'.repeat(100) + '; ' + 'C'.repeat(50);
+    const ctx = makeContext(longBullet + '\n');
+    const results = [
+      { name: 'readability', score: 3, maxPoints: 5 },
+    ];
+    const { content: fixed, fixes } = applyFixes(ctx, results);
+    assert.ok(fixes.length > 0);
+    const bulletLines = fixed.split('\n').filter((l) => l.startsWith('- '));
+    assert.ok(bulletLines.length >= 2);
+  });
+
+  it('does not break short bullets', () => {
+    const content = '- Short bullet under 200 chars\n';
+    const ctx = makeContext(content);
+    const results = [
+      { name: 'readability', score: 3, maxPoints: 5 },
+    ];
+    const { fixes } = applyFixes(ctx, results);
+    const readFix = fixes.find((f) => f.rule === 'readability');
+    assert.equal(readFix, undefined);
+  });
+
+  it('does not break bullets inside code blocks', () => {
+    const content = '```\n- ' + 'X'.repeat(250) + '\n```\n';
+    const ctx = makeContext(content);
+    const results = [
+      { name: 'readability', score: 3, maxPoints: 5 },
+    ];
+    const { fixes } = applyFixes(ctx, results);
+    const readFix = fixes.find((f) => f.rule === 'readability');
+    assert.equal(readFix, undefined);
+  });
 });
