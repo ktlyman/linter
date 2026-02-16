@@ -12,6 +12,7 @@ const { initProject } = require('./lib/init');
 const { formatExplanation, listRules } = require('./lib/explain');
 const { startWatch } = require('./lib/watch');
 const { startLSP } = require('./lib/lsp');
+const { getChangedLines, filterByDiff } = require('./lib/diff');
 
 function main() {
   const args = process.argv.slice(2);
@@ -33,6 +34,8 @@ function main() {
   let doWatch = false;
   let doLsp = false;
   let githubComment = false;
+  let diffBase = null;
+  let format = 'auto';
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -85,6 +88,18 @@ function main() {
       doLsp = true;
     } else if (arg === '--github-comment') {
       githubComment = true;
+    } else if (arg === '--diff') {
+      diffBase = args[++i];
+      if (!diffBase) {
+        console.error('Error: --diff requires a git ref argument (e.g., main, HEAD~1)');
+        process.exit(1);
+      }
+    } else if (arg === '--format') {
+      format = args[++i];
+      if (!format || !['auto', 'claude', 'cursorrules', 'copilot', 'windsurf'].includes(format)) {
+        console.error('Error: --format must be one of: auto, claude, cursorrules, copilot, windsurf');
+        process.exit(1);
+      }
     } else if (arg === '--help' || arg === '-h') {
       printHelp();
       process.exit(0);
@@ -126,23 +141,23 @@ function main() {
   // Handle --watch
   if (doWatch) {
     startWatch(repoPath, () => {
-      runLint(repoPath, { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment });
+      runLint(repoPath, { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format });
     });
     return;
   }
 
   // Normal lint run
-  runLint(repoPath, { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment });
+  runLint(repoPath, { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format });
 }
 
 function runLint(repoPath, opts) {
-  const { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment } = opts;
+  const { jsonOutput, sarifOutput, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format } = opts;
 
   // Load config
   const config = loadConfig(repoPath);
 
-  // Parse the repository
-  const context = parseRepo(repoPath, { recursive, depth });
+  // Parse the repository with format support
+  const context = parseRepo(repoPath, { recursive, depth, format: format || 'auto' });
 
   if (!context.claudeMd) {
     if (jsonOutput) {
@@ -165,6 +180,11 @@ function runLint(repoPath, opts) {
         console.log(`\x1b[36m[dry-run]\x1b[0m Would apply ${fixResult.fixes.length} fix(es):`);
         for (const f of fixResult.fixes) {
           console.log(`  - ${f.rule}: ${f.description}`);
+          if (f.extractedFiles) {
+            for (const ef of f.extractedFiles) {
+              console.log(`    → .claude/rules/${ef.name}`);
+            }
+          }
         }
         // Show diff
         const originalLines = context.claudeMd.content.split('\n');
@@ -177,10 +197,15 @@ function runLint(repoPath, opts) {
           }
         }
       } else {
-        writeFixed(context, fixResult.content);
+        writeFixed(context, fixResult.content, fixResult.fixes);
         console.log(`\x1b[32m✓\x1b[0m Applied ${fixResult.fixes.length} fix(es):`);
         for (const f of fixResult.fixes) {
           console.log(`  - ${f.rule}: ${f.description}`);
+          if (f.extractedFiles) {
+            for (const ef of f.extractedFiles) {
+              console.log(`    → .claude/rules/${ef.name}`);
+            }
+          }
         }
         console.log('\nRe-run claude-md-lint to see updated score.');
       }
@@ -188,6 +213,20 @@ function runLint(repoPath, opts) {
       console.log('\x1b[2mNo automatic fixes available.\x1b[0m');
     }
     return;
+  }
+
+  // Apply diff filtering if --diff was specified
+  if (diffBase && context.claudeMd) {
+    const changedLines = getChangedLines(repoPath, diffBase, context.claudeMd.path);
+    if (changedLines === null) {
+      if (!jsonOutput && !sarifOutput) {
+        console.error(`\x1b[33m⚠\x1b[0m Could not compute diff against "${diffBase}" (is this a git repo?)`);
+      }
+    } else {
+      const filtered = filterByDiff(scorecard, changedLines);
+      filtered.diffBase = diffBase;
+      Object.assign(scorecard, filtered);
+    }
   }
 
   // Output results
@@ -324,6 +363,8 @@ Options:
   --fix               Automatically fix common issues in CLAUDE.md
   --dry-run           With --fix, show what would change without writing
   --fail-under <N>    Exit with code 2 if score is below N (0-100)
+  --diff <ref>        Only report violations on lines changed since <ref>
+  --format <fmt>      Agent config format: auto, claude, cursorrules, copilot, windsurf
   --rules-dir <path>  Load additional custom rules (directory or npm package)
   --recursive, -r     Discover and lint CLAUDE.md files in subdirectories
   --depth <N>         Max depth for recursive discovery (default: 1)
@@ -344,6 +385,9 @@ Examples:
   npx claude-md-lint --fix                        # Auto-fix common issues
   npx claude-md-lint --fix --dry-run              # Preview fixes
   npx claude-md-lint --fail-under 90              # CI score gate
+  npx claude-md-lint --diff main                  # Only lint changed lines
+  npx claude-md-lint --diff HEAD~1                # Diff against last commit
+  npx claude-md-lint --format cursorrules .       # Lint .cursorrules file
   npx claude-md-lint --rules-dir ./my-rules       # Custom rules
   npx claude-md-lint --rules-dir @org/rules       # npm package rules
   npx claude-md-lint --recursive --depth 3        # Deep monorepo scan
