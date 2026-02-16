@@ -58,6 +58,27 @@ npx claude-md-lint --watch
 # Start LSP server for editor integration
 npx claude-md-lint --lsp
 
+# Diff-aware linting — only report issues on changed lines
+npx claude-md-lint --diff main
+npx claude-md-lint --diff HEAD~1
+
+# Lint alternative agent config formats
+npx claude-md-lint --format cursorrules .
+npx claude-md-lint --format copilot .
+npx claude-md-lint --format windsurf .
+
+# Markdown output for PRs/wikis
+npx claude-md-lint --markdown
+
+# Score trend tracking
+npx claude-md-lint --history-save
+npx claude-md-lint --history-show
+
+# Generate CI templates
+npx claude-md-lint --ci github
+npx claude-md-lint --ci gitlab
+npx claude-md-lint --init --ci bitbucket
+
 # Post scorecard as GitHub PR comment
 npx claude-md-lint --github-comment
 ```
@@ -113,6 +134,25 @@ Create a `.claude-lint.json` in your repo root to customize behavior:
 }
 ```
 
+### Shareable Presets
+
+Use the `extends` field to inherit from built-in presets or shared config files:
+
+```json
+{
+  "extends": "strict",
+  "rules": { "readability": { "enabled": false } }
+}
+```
+
+Built-in presets: `strict`, `relaxed`, `recommended`. You can also extend from local files or combine multiple:
+
+```json
+{
+  "extends": ["strict", "./team-overrides.json"]
+}
+```
+
 ## Custom Rules
 
 Create `.js` files in a directory and pass it with `--rules-dir`:
@@ -135,6 +175,16 @@ Rules can also be published as npm packages and loaded by name:
 npx claude-md-lint --rules-dir @myorg/claude-lint-rules
 ```
 
+## Multi-Format Agent Config Support
+
+In addition to CLAUDE.md, the linter auto-detects and can lint other agent configuration formats:
+
+- `.cursorrules` (Cursor)
+- `.github/copilot-instructions.md` (GitHub Copilot)
+- `.windsurfrules` (Windsurf)
+
+Use `--format <fmt>` to target a specific format, or let the tool auto-detect.
+
 ## Editor Integration (LSP)
 
 The `--lsp` flag starts a Language Server Protocol server over stdin/stdout. This provides real-time diagnostics in editors that support LSP (VS Code, Neovim, etc.).
@@ -147,9 +197,27 @@ The `--watch` flag monitors CLAUDE.md, README.md, `.claude/`, and config files f
 
 Use `--fail-under` and `--sarif` for CI pipelines. A GitHub Action workflow is included at `.github/workflows/claude-md-lint.yml`.
 
+Generate CI templates for your platform with `--ci`:
+
+```bash
+npx claude-md-lint --ci github    # GitHub Actions
+npx claude-md-lint --ci gitlab    # GitLab CI
+npx claude-md-lint --ci bitbucket # Bitbucket Pipelines
+npx claude-md-lint --ci circle    # CircleCI
+```
+
 Use `--github-comment` to automatically post the scorecard as a comment on the current PR (requires the `gh` CLI).
 
 A pre-commit hook config is also available at `.pre-commit-hooks.yaml`.
+
+## Score Tracking
+
+Track scores over time with the history feature:
+
+```bash
+npx claude-md-lint --history-save    # Record current score
+npx claude-md-lint --history-show    # Display trend with sparkline
+```
 
 ## Grading Scale
 
