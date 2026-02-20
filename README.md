@@ -6,6 +6,19 @@ A linter and scorer for CLAUDE.md documentation architecture in agent-maintained
 
 Reads a repository's CLAUDE.md file(s) and `.claude/` directory structure, checks them against best-practice rules, and outputs a scorecard with a letter grade (A-F), rule-by-rule pass/fail, and actionable suggestions.
 
+## Installation
+
+```bash
+# Run directly with npx (no install needed)
+npx claude-md-lint .
+
+# Or install globally
+npm install -g claude-md-lint
+
+# Or add as a dev dependency
+npm install --save-dev claude-md-lint
+```
+
 ## Usage
 
 ```bash

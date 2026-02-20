@@ -11,7 +11,8 @@
     "lint": "node index.js .",
     "lint:json": "node index.js . --json",
     "lint:verbose": "node index.js . --verbose",
-    "lint:sarif": "node index.js . --sarif"
+    "lint:sarif": "node index.js . --sarif",
+    "prepublishOnly": "node --test test/*.test.js && node index.js . --json"
   },
   "keywords": [
     "claude",
@@ -21,6 +22,11 @@
     "ai",
     "agent"
   ],
+  "author": "ktlyman",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ktlyman/linter.git"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
