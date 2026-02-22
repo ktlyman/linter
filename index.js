@@ -284,6 +284,8 @@ function runLint(repoPath, opts) {
   // Output results
   if (sarifOutput) {
     console.log(formatSARIF(scorecard, repoPath));
+    // Also print human-readable report to stderr so CI logs show the scorecard
+    process.stderr.write(formatTerminal(scorecard, { verbose }) + '\n');
   } else if (jsonOutput) {
     console.log(formatJSON(scorecard));
   } else if (markdownOutput) {
