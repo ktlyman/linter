@@ -29,7 +29,7 @@
 - Each rule MUST export: `name`, `description`, `severity`, `maxPoints`, and `check(context)`
 - The `check` function MUST return `{ passed, score, message, details }`
 - Severity MUST be one of: `error`, `warning`, `info`
-- `maxPoints` SHOULD reflect the rule's relative importance (total across all rules sums to 120)
+- `maxPoints` SHOULD reflect the rule's relative importance (total across all rules sums to 140)
 
 ## Code Standards
 

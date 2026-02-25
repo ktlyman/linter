@@ -34,10 +34,10 @@ describe('loadRules', () => {
     }
   });
 
-  it('rules sum to 120 maxPoints', () => {
+  it('rules sum to 140 maxPoints', () => {
     const rules = loadRules();
     const total = rules.reduce((sum, r) => sum + r.maxPoints, 0);
-    assert.equal(total, 120);
+    assert.equal(total, 140);
   });
 });
 
@@ -69,6 +69,26 @@ describe('score', () => {
       '- You SHOULD keep functions small and focused',
       '- API keys and credentials MUST NEVER appear in source code',
       '- You MUST NOT log sensitive data; instead, redact in output',
+      '',
+      '## Error Handling',
+      '',
+      '- You MUST handle errors gracefully with try/catch',
+      '- Use retry logic for transient failures',
+      '',
+      '## Testing',
+      '',
+      '- Use mocking for external dependencies',
+      '- Integration tests should use test fixtures',
+      '',
+      '## Common Tasks',
+      '',
+      '1. Read `src/config.js` to understand settings',
+      '2. Edit `src/routes.js` to add new endpoints',
+      '',
+      '## Known Constraints',
+      '',
+      '- MUST NOT use eval() because it breaks CSP',
+      '- The parser breaks when given circular references',
       '',
     ].join('\n');
     const sc = score(makeContext(content));

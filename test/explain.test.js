@@ -22,9 +22,9 @@ describe('formatExplanation', () => {
     assert.ok(output.includes('Available rules'));
   });
 
-  it('includes all 14 rules in explanations', () => {
+  it('includes all 18 rules in explanations', () => {
     const ruleNames = Object.keys(EXPLANATIONS);
-    assert.equal(ruleNames.length, 14);
+    assert.equal(ruleNames.length, 18);
     assert.ok(ruleNames.includes('context-budget'));
     assert.ok(ruleNames.includes('link-path-validation'));
     assert.ok(ruleNames.includes('section-ordering'));
