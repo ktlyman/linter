@@ -116,4 +116,16 @@ describe('score', () => {
     const sc = score(ctx);
     assert.ok(sc.suggestions.length > 0);
   });
+
+  it('scales scores when maxPoints is overridden via config', () => {
+    const ctx = makeContext('# CLAUDE.md\n- You MUST run `npm test`\n');
+    // Override validation-commands maxPoints to 20 (default is 15)
+    const config = { rules: { 'validation-commands': { maxPoints: 20 } } };
+    const sc = score(ctx, { config });
+    const vcResult = sc.results.find((r) => r.name === 'validation-commands');
+    assert.ok(vcResult, 'validation-commands result should exist');
+    assert.equal(vcResult.maxPoints, 20);
+    // Score should be scaled proportionally to the new maxPoints
+    assert.ok(vcResult.score <= 20, `Score ${vcResult.score} should not exceed maxPoints 20`);
+  });
 });

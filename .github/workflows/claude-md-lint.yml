@@ -26,7 +26,7 @@ jobs:
           node-version: '20'
 
       - name: Run claude-md-lint
-        run: npx claude-md-lint . --fail-under 80 --sarif > results.sarif
+        run: node index.js . --fail-under 80 --sarif > results.sarif
 
       - name: Upload SARIF
         if: always() && github.event_name == 'pull_request'

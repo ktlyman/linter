@@ -11,14 +11,16 @@
 ## Architecture
 
 - The CLI entry point is `index.js` — it parses args and orchestrates parsing, scoring, and reporting
-- `lib/parser.js` reads the repo structure (CLAUDE.md, README.md, rule files) with monorepo support
+- `lib/parser.js` — repo structure loader (CLAUDE.md, README.md, rule files) with monorepo and multi-agent-config support
 - `lib/scorer.js` loads all rule modules (built-in and custom) and aggregates results into a letter grade
-- `lib/reporter.js` formats output for terminal (ANSI), JSON, or SARIF
-- `lib/config.js` loads optional JSON or JS configuration files for rule overrides
-- `lib/fixer.js` applies automatic fixes for common issues (--fix)
+- `lib/reporter.js` formats output for terminal (ANSI), JSON, SARIF, or Markdown
+- `lib/config.js` loads optional JSON or JS configuration files with `extends` support for shareable presets
+- `lib/fixer.js` applies automatic fixes for common issues (--fix) across 7 rule categories
 - `lib/baseline.js` saves and compares score baselines for trend tracking
-- `lib/init.js` generates CLAUDE.md scaffolds based on detected project characteristics
-- `lib/suppression.js` parses inline lint-disable comments for rule suppression
+- `lib/history.js` tracks score trends over time with sparkline visualization
+- `lib/diff.js` computes changed lines for diff-aware linting (--diff)
+- `lib/init.js` generates CLAUDE.md scaffolds and CI templates for multiple providers
+- `lib/suppression.js` — inline `lint-disable` comment handling for rule suppression
 - `lib/explain.js` provides detailed rule explanations and examples
 - `lib/watch.js` watches for file changes and re-runs the linter automatically
 - `lib/lsp.js` implements a minimal Language Server Protocol server for editor integration
@@ -34,7 +36,7 @@
 ## Code Standards
 
 - You MUST use `'use strict'` at the top of every JS file
-- You MUST use zero external dependencies — only Node built-ins (fs, path)
+- You MUST use zero external dependencies — only Node built-ins (fs, path, child_process)
 - You MUST NOT introduce dependencies in `package.json`; instead, use built-in modules
 - You SHOULD keep functions small and focused on a single responsibility
 - You SHOULD use descriptive variable names; prefer clarity over brevity
