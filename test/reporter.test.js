@@ -28,7 +28,7 @@ function makeScorecardFixture() {
         score: 7,
         passed: true,
         message: 'Mostly OK',
-        details: ['[line 5] Some detail'],
+        details: [{ file: null, line: 5, message: 'Some detail', excerpt: null, text: '[line 5] Some detail' }],
         status: 'warn',
         custom: false,
       },

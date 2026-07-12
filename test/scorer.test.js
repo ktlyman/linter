@@ -2,7 +2,10 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { score, loadRules } = require('../lib/scorer');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { score, loadRules, loadCustomRules } = require('../lib/scorer');
 const { PRESETS } = require('../lib/config');
 
 function makeContext(claudeMdContent) {
@@ -131,5 +134,124 @@ describe('score', () => {
     const ctx = makeContext('# Just a title\n');
     const sc = score(ctx);
     assert.ok(sc.suggestions.length > 0);
+  });
+});
+
+// Captures console.error output while fn runs, returns the joined messages.
+function withCapturedStderr(fn) {
+  const original = console.error;
+  const messages = [];
+  console.error = (...args) => messages.push(args.join(' '));
+  try {
+    fn();
+  } finally {
+    console.error = original;
+  }
+  return messages;
+}
+
+// Writes a valid custom rule package under <root>/node_modules/<pkgName>.
+function writeRulePackage(root, pkgName, ruleName) {
+  const pkgDir = path.join(root, 'node_modules', ...pkgName.split('/'));
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(pkgDir, 'package.json'),
+    JSON.stringify({ name: pkgName, main: 'index.js' })
+  );
+  fs.writeFileSync(
+    path.join(pkgDir, 'index.js'),
+    [
+      "'use strict';",
+      'module.exports = {',
+      `  name: '${ruleName}',`,
+      "  description: 'test rule',",
+      "  severity: 'info',",
+      '  maxPoints: 5,',
+      "  check() { return { passed: true, score: 5, message: 'ok', details: [] }; },",
+      '};',
+      '',
+    ].join('\n')
+  );
+  return pkgDir;
+}
+
+describe('loadCustomRules', () => {
+  it('resolves an npm package name from the target repo node_modules', () => {
+    // Simulates an npx/global install: the package lives in the linted
+    // project's node_modules, not anywhere near the linter's own tree.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cml-pkg-base-'));
+    writeRulePackage(tmp, '@myorg/claude-lint-rules-base', 'org-rule-base');
+    try {
+      const rules = loadCustomRules('@myorg/claude-lint-rules-base', tmp);
+      assert.equal(rules.length, 1);
+      assert.equal(rules[0].name, 'org-rule-base');
+      assert.equal(rules[0]._custom, true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves an npm package name from process.cwd() node_modules', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cml-pkg-cwd-'));
+    writeRulePackage(tmp, '@myorg/claude-lint-rules-cwd', 'org-rule-cwd');
+    const originalCwd = process.cwd();
+    try {
+      process.chdir(tmp);
+      const rules = loadCustomRules('@myorg/claude-lint-rules-cwd');
+      assert.equal(rules.length, 1);
+      assert.equal(rules[0].name, 'org-rule-cwd');
+    } finally {
+      process.chdir(originalCwd);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('warns instead of silently returning [] for an unresolvable package name', () => {
+    let rules;
+    const messages = withCapturedStderr(() => {
+      rules = loadCustomRules('@myorg/definitely-not-installed-rules');
+    });
+    assert.deepEqual(rules, []);
+    assert.ok(
+      messages.some((m) => m.includes('@myorg/definitely-not-installed-rules')),
+      `Expected a warning naming the package, got: ${JSON.stringify(messages)}`
+    );
+  });
+
+  it('warns instead of silently returning [] for a nonexistent explicit path', () => {
+    let rules;
+    const messages = withCapturedStderr(() => {
+      rules = loadCustomRules('./no-such-custom-rules-dir-xyz');
+    });
+    assert.deepEqual(rules, []);
+    assert.ok(
+      messages.some((m) => m.includes('no-such-custom-rules-dir-xyz')),
+      `Expected a warning naming the path, got: ${JSON.stringify(messages)}`
+    );
+  });
+
+  it('still loads rules from an explicit directory path', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cml-dir-'));
+    fs.writeFileSync(
+      path.join(tmp, 'dir-rule.js'),
+      [
+        "'use strict';",
+        'module.exports = {',
+        "  name: 'dir-rule',",
+        "  description: 'test rule',",
+        "  severity: 'info',",
+        '  maxPoints: 5,',
+        "  check() { return { passed: true, score: 5, message: 'ok', details: [] }; },",
+        '};',
+        '',
+      ].join('\n')
+    );
+    try {
+      const rules = loadCustomRules(tmp);
+      assert.equal(rules.length, 1);
+      assert.equal(rules[0].name, 'dir-rule');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

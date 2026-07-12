@@ -90,14 +90,14 @@ describe('filterByDiff', () => {
         maxPoints: 10,
         passed: false,
         status: 'fail',
-        details: ['[line 5] issue on line 5', '[line 10] issue on line 10'],
+        details: [{ file: 'CLAUDE.md', line: 5, message: 'issue on line 5' }, { file: 'CLAUDE.md', line: 10, message: 'issue on line 10' }],
       },
     ]);
 
     const changedLines = new Set([5]);
     const filtered = filterByDiff(scorecard, changedLines);
     assert.equal(filtered.results[0].details.length, 1);
-    assert.ok(filtered.results[0].details[0].includes('line 5'));
+    assert.equal(filtered.results[0].details[0].line, 5);
     assert.ok(filtered.diffMode);
   });
 
@@ -109,7 +109,7 @@ describe('filterByDiff', () => {
         maxPoints: 10,
         passed: false,
         status: 'fail',
-        details: ['[line 5] old issue'],
+        details: [{ file: 'CLAUDE.md', line: 5, message: 'old issue' }],
       },
     ]);
 
@@ -128,7 +128,7 @@ describe('filterByDiff', () => {
         maxPoints: 10,
         passed: false,
         status: 'fail',
-        details: ['No validation commands found'],
+        details: [],
       },
     ]);
 
@@ -138,7 +138,7 @@ describe('filterByDiff', () => {
     assert.equal(filtered.results[0].status, 'fail');
   });
 
-  it('returns scorecard unchanged for empty changed lines set', () => {
+  it('filters all pre-existing violations when the file is unchanged', () => {
     const scorecard = makeScorecard([
       {
         name: 'test-rule',
@@ -146,12 +146,34 @@ describe('filterByDiff', () => {
         maxPoints: 10,
         passed: false,
         status: 'fail',
-        details: ['[line 5] issue'],
+        details: [{ file: 'CLAUDE.md', line: 5, message: 'issue' }],
       },
     ]);
 
     const filtered = filterByDiff(scorecard, new Set());
-    assert.equal(filtered.results[0].score, 5);
+    assert.equal(filtered.results[0].details.length, 0);
+    assert.equal(filtered.results[0].score, 10);
+    assert.equal(filtered.results[0].status, 'pass');
+  });
+
+  it('drops findings located in files other than the diffed file', () => {
+    const scorecard = makeScorecard([
+      {
+        name: 'test-rule',
+        score: 5,
+        maxPoints: 10,
+        passed: false,
+        status: 'fail',
+        details: [
+          { file: 'CLAUDE.md', line: 5, message: 'on changed line' },
+          { file: '.claude/rules/deploy.md', line: 5, message: 'other file' },
+        ],
+      },
+    ]);
+
+    const filtered = filterByDiff(scorecard, new Set([5]), 'CLAUDE.md');
+    assert.equal(filtered.results[0].details.length, 1);
+    assert.equal(filtered.results[0].details[0].file, 'CLAUDE.md');
   });
 
   it('recalculates grade after filtering', () => {
@@ -162,7 +184,7 @@ describe('filterByDiff', () => {
         maxPoints: 10,
         passed: false,
         status: 'fail',
-        details: ['[line 5] old issue not on changed line'],
+        details: [{ file: 'CLAUDE.md', line: 5, message: 'old issue not on changed line' }],
       },
       {
         name: 'rule-b',
