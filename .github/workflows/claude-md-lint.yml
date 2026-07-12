@@ -4,11 +4,37 @@ on:
   push:
     paths:
       - 'CLAUDE.md'
+      - 'AGENTS.md'
+      - 'GEMINI.md'
+      - '.cursorrules'
+      - '.windsurfrules'
       - '.claude/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.cursor/rules/**'
+      - '.cursor/mcp.json'
+      - '.mcp.json'
+      - 'mcp.json'
+      - '.claude-lint.json'
+      - '.claude-lint.js'
+      - 'claude-lint.config.json'
   pull_request:
     paths:
       - 'CLAUDE.md'
+      - 'AGENTS.md'
+      - 'GEMINI.md'
+      - '.cursorrules'
+      - '.windsurfrules'
       - '.claude/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.cursor/rules/**'
+      - '.cursor/mcp.json'
+      - '.mcp.json'
+      - 'mcp.json'
+      - '.claude-lint.json'
+      - '.claude-lint.js'
+      - 'claude-lint.config.json'
 
 permissions:
   actions: read
@@ -25,13 +51,13 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Run claude-md-lint
-        run: npx claude-md-lint . --fail-under 80 --sarif > results.sarif
+      - name: Run agent instruction lint
+        run: node index.js . --preset core --fail-under 90 --sarif > results.sarif
 
       - name: Upload SARIF
         if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: results.sarif
-          continue-on-error: true
   

@@ -2,7 +2,16 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { formatTerminal, formatJSON, formatSARIF, formatMarkdown } = require('../lib/reporter');
+const {
+  formatTerminal,
+  formatJSON,
+  formatSARIF,
+  formatMarkdown,
+  formatSourcesTerminal,
+  formatSourcesMarkdown,
+  formatSourcesJSON,
+  summarizeSourceGraph,
+} = require('../lib/reporter');
 
 function makeScorecardFixture() {
   return {
@@ -45,6 +54,67 @@ function makeScorecardFixture() {
   };
 }
 
+function makeSourceGraphFixture() {
+  return {
+    repoPath: '/tmp/repo',
+    summary: {
+      total: 3,
+      byKind: { memory: 1, skill: 1, 'hook-config': 1 },
+      byVendor: { universal: 1, claude: 2 },
+    },
+    sources: [
+      {
+        relativePath: 'AGENTS.md',
+        kind: 'memory',
+        vendor: 'universal',
+        format: 'agents',
+        scope: { type: 'repo', pathPrefix: '' },
+        lineCount: 20,
+        content: 'raw instruction text',
+        frontmatter: null,
+      },
+      {
+        relativePath: '.claude/skills/review/SKILL.md',
+        kind: 'skill',
+        vendor: 'claude',
+        format: 'claude-skill',
+        scope: { type: 'skill', pathPrefix: '.claude/skills/review' },
+        lineCount: 15,
+        content: 'raw skill text',
+        frontmatter: { name: 'review', description: 'Review code carefully' },
+      },
+      {
+        relativePath: '.claude/settings.local.json',
+        kind: 'hook-config',
+        vendor: 'claude',
+        format: 'claude-settings-local',
+        scope: { type: 'local', pathPrefix: '' },
+        lineCount: 8,
+        content: '{"token":"secret-value"}',
+        local: true,
+      },
+    ],
+    skills: [
+      {
+        name: 'review',
+        relativePath: '.claude/skills/review/SKILL.md',
+        description: 'Review code carefully',
+      },
+    ],
+    mcpServers: [
+      { name: 'github', relativePath: '.mcp.json' },
+    ],
+    hookConfigs: [
+      {
+        relativePath: '.claude/settings.local.json',
+        vendor: 'claude',
+        format: 'claude-settings-local',
+        local: true,
+      },
+    ],
+  };
+}
+
 describe('formatTerminal', () => {
   it('includes grade and score', () => {
     const output = formatTerminal(makeScorecardFixture());
@@ -65,6 +135,14 @@ describe('formatTerminal', () => {
   it('shows suggestions', () => {
     const output = formatTerminal(makeScorecardFixture());
     assert.ok(output.includes('Fix the thing'));
+  });
+
+  it('shows selected preset/profile when present', () => {
+    const sc = makeScorecardFixture();
+    sc.preset = 'core';
+    const output = formatTerminal(sc);
+    assert.ok(output.includes('profile:'));
+    assert.ok(output.includes('core'));
   });
 });
 
@@ -99,6 +177,17 @@ describe('formatSARIF', () => {
     const parsed = JSON.parse(output);
     const loc = parsed.runs[0].results[0].locations[0];
     assert.equal(loc.physicalLocation.region.startLine, 5);
+  });
+
+  it('uses the primary file path in SARIF locations', () => {
+    const sc = makeScorecardFixture();
+    sc.detectedFormat = 'agents';
+    sc.primaryFile = { path: 'AGENTS.md', lineCount: 20, format: 'agents' };
+    sc.files = [{ path: 'AGENTS.md', lineCount: 20, type: 'root', format: 'agents' }];
+    const output = formatSARIF(sc, '/tmp/repo');
+    const parsed = JSON.parse(output);
+    const loc = parsed.runs[0].results[0].locations[0];
+    assert.equal(loc.physicalLocation.artifactLocation.uri, 'AGENTS.md');
   });
 });
 
@@ -143,5 +232,50 @@ describe('formatMarkdown', () => {
     sc.detectedFormat = 'cursorrules';
     const output = formatMarkdown(sc);
     assert.ok(output.includes('Cursor'));
+  });
+
+  it('shows AGENTS.md detected format', () => {
+    const sc = makeScorecardFixture();
+    sc.detectedFormat = 'agents';
+    const output = formatMarkdown(sc);
+    assert.ok(output.includes('AGENTS.md'));
+  });
+
+  it('shows selected preset/profile', () => {
+    const sc = makeScorecardFixture();
+    sc.preset = 'core';
+    const output = formatMarkdown(sc);
+    assert.ok(output.includes('**Profile:** core'));
+  });
+});
+
+describe('source graph reporting', () => {
+  it('formats source graph for terminal output', () => {
+    const output = formatSourcesTerminal(makeSourceGraphFixture());
+    assert.ok(output.includes('Agent Instruction Sources'));
+    assert.ok(output.includes('AGENTS.md'));
+    assert.ok(output.includes('review'));
+    assert.ok(output.includes('github'));
+  });
+
+  it('formats source graph as markdown', () => {
+    const output = formatSourcesMarkdown(makeSourceGraphFixture());
+    assert.ok(output.includes('# Agent Instruction Sources'));
+    assert.ok(output.includes('| `AGENTS.md` | memory | universal | agents | repo | 20 |'));
+  });
+
+  it('formats sanitized source graph JSON', () => {
+    const output = formatSourcesJSON(makeSourceGraphFixture());
+    const parsed = JSON.parse(output);
+    assert.equal(parsed.summary.total, 3);
+    assert.equal(parsed.sources[2].local, true);
+    assert.ok(!output.includes('secret-value'));
+    assert.ok(!output.includes('raw instruction text'));
+  });
+
+  it('summarizes source graphs without raw content', () => {
+    const report = summarizeSourceGraph(makeSourceGraphFixture());
+    assert.equal(report.sources[1].frontmatterKeys.includes('description'), true);
+    assert.equal(Object.hasOwn(report.sources[0], 'content'), false);
   });
 });

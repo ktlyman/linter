@@ -1,0 +1,17 @@
+.DS_Store
+
+# Local secrets and machine-specific agent settings
+.env
+.env.*
+*.key
+.claude/settings.local.json
+
+# Generated reports and one-off research collection output
+reports/
+scripts/collect-agent-lint-opinions.js
+
+# Package manager and test artifacts
+node_modules/
+coverage/
+.nyc_output/
+npm-debug.log*

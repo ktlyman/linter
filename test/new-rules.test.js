@@ -52,6 +52,17 @@ describe('link-path-validation', () => {
     fs.rmSync(tmpDir, { recursive: true });
   });
 
+  it('flags paths that escape the repository root', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
+    const content = '# CLAUDE.md\n- Do not inspect `../package.json`';
+    const ctx = makeContext(content, { repoPath: tmpDir });
+    const result = rule.check(ctx);
+    assert.equal(result.passed, false);
+    assert.ok(result.details.some((d) => d.includes('escapes repository root')));
+    fs.rmSync(tmpDir, { recursive: true });
+  });
+
   it('skips command patterns', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
     fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
@@ -195,6 +206,24 @@ describe('cross-file-consistency', () => {
     const result = rule.check(ctx);
     assert.equal(result.passed, false);
     assert.ok(result.details.some((d) => d.includes('non-existent')));
+    fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('flags frontmatter globs that escape the repository root', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
+    const ctx = makeContext('# CLAUDE.md', {
+      repoPath: tmpDir,
+      ruleFiles: [
+        {
+          relativePath: '.claude/rules/auth.md',
+          frontmatter: { globs: '../secrets/**' },
+        },
+      ],
+    });
+    const result = rule.check(ctx);
+    assert.equal(result.passed, false);
+    assert.ok(result.details.some((d) => d.includes('escapes repository root')));
     fs.rmSync(tmpDir, { recursive: true });
   });
 

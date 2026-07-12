@@ -1,10 +1,20 @@
-# claude-md-lint
+# claude-md-lint / agent-lint
 
-A linter and scorer for CLAUDE.md documentation architecture in agent-maintained codebases.
+A zero-dependency linter and scorer for agent instruction surfaces in agent-maintained codebases.
 
 ## What It Does
 
-Reads a repository's CLAUDE.md file(s) and `.claude/` directory structure, checks them against best-practice rules, and outputs a scorecard with a letter grade (A-F), rule-by-rule pass/fail, and actionable suggestions.
+Reads a repository's agent instruction files and related agent configuration, builds a source graph, checks it against deterministic quality and safety rules, and outputs a scorecard with a letter grade (A-F), category scores, rule-by-rule pass/fail, and actionable suggestions.
+
+Supported primary instruction files:
+
+- `CLAUDE.md` (Claude Code)
+- `AGENTS.md` (Codex and other agent tools)
+- `.cursorrules` (Cursor)
+- `.github/copilot-instructions.md` (GitHub Copilot)
+- `.windsurfrules` (Windsurf)
+
+Additional discovered surfaces include nested `AGENTS.md` / `CLAUDE.md`, `.claude/rules/`, `.claude/skills/*/SKILL.md`, `.claude/settings*.json`, `.github/instructions/*.instructions.md`, `.cursor/rules/`, and MCP manifests such as `.mcp.json`.
 
 ## Installation
 
@@ -25,6 +35,9 @@ npm install --save-dev claude-md-lint
 # Lint the current directory
 npx claude-md-lint
 
+# Same tool, forward-compatible command name after install
+agent-lint
+
 # Lint a specific directory
 npx claude-md-lint ./my-project
 
@@ -33,6 +46,10 @@ npx claude-md-lint --json
 
 # SARIF output for GitHub Code Scanning
 npx claude-md-lint --sarif
+
+# Inspect discovered agent instruction sources
+npx claude-md-lint --sources
+npx claude-md-lint --sources --json
 
 # Verbose output showing triggering lines
 npx claude-md-lint --verbose
@@ -46,13 +63,24 @@ npx claude-md-lint --fix --dry-run
 # Fail CI if score drops below threshold
 npx claude-md-lint --fail-under 90
 
+# Run only the core trust-gate rules
+npx claude-md-lint --preset core --fail-under 90
+
+# Install native local git hook
+npx claude-md-lint --install-hook --fail-under 90
+npx claude-md-lint --hook-status
+
 # Load custom rules from a directory or npm package
 npx claude-md-lint --rules-dir ./my-rules
 npx claude-md-lint --rules-dir @myorg/claude-lint-rules
 
-# Lint monorepo (discovers CLAUDE.md in subdirectories)
+# Lint monorepo (discovers agent instruction files in subdirectories)
 npx claude-md-lint --recursive
 npx claude-md-lint --recursive --depth 3
+
+# Lint a specific agent file format
+npx claude-md-lint --format agents .
+npx claude-md-lint --format cursorrules .
 
 # Save/compare score baselines
 npx claude-md-lint --baseline-save
@@ -79,9 +107,14 @@ npx claude-md-lint --github-comment
 
 | Rule | Points | Description |
 |------|--------|-------------|
-| context-budget | 10 | Root CLAUDE.md <=150 lines, rule files <=80 lines |
+| dangerous-command-patterns | 10 | Dangerous shell snippets, hook bypasses, destructive deletes, and failure suppression are absent |
+| secret-exposure | 10 | Secrets and secret-printing instructions are absent |
+| scope-escape-detection | 10 | Instructions stay within repository boundaries and avoid policy-bypass guidance |
+| validation-command-integrity | 10 | Validation commands resolve to real scripts/files and do not suppress failures |
+| mcp-reference-integrity | 5 | Referenced MCP servers/tools resolve to discovered MCP manifests |
+| context-budget | 10 | Primary instruction file <=150 lines, rule files <=80 lines |
 | validation-commands | 15 | At least one build/test/lint command present |
-| tier-separation | 10 | No README-style or runbook content in CLAUDE.md |
+| tier-separation | 10 | No README-style or runbook content in the instruction file |
 | instruction-signaling | 10 | Rules use MUST/SHOULD/MAY signaling |
 | duplication-detection | 10 | No significant overlap with README.md |
 | one-instruction-per-bullet | 10 | Each bullet contains a single instruction |
@@ -89,14 +122,20 @@ npx claude-md-lint --github-comment
 | directory-structure | 10 | Rule files have descriptive names and valid frontmatter |
 | staleness-signals | 5 | No TODOs, FIXMEs, or placeholders |
 | security-invariants | 10 | Secrets/credentials handling is documented |
-| link-path-validation | 5 | File/directory paths in CLAUDE.md actually exist |
+| link-path-validation | 5 | File/directory paths in the instruction file exist inside the repo |
 | section-ordering | 5 | Sections follow canonical order (Commands > Architecture > Standards > Security) |
 | readability | 5 | No overly long bullets, deep nesting, or walls of text |
 | cross-file-consistency | 5 | Frontmatter globs in .claude/rules/ match real paths |
+| common-tasks | 5 | Common task routing, workflows, or playbooks are documented |
+| error-handling-guidance | 5 | Error handling patterns and exception conventions are documented |
+| gotchas-and-constraints | 5 | Project-specific gotchas or hard-won lessons are documented |
+| testing-guidance | 5 | Testing guidance goes beyond simply listing test commands |
+
+Results are also grouped into categories such as `security`, `correctness`, `consistency`, `maintainability`, `guidance`, `efficiency`, and `style`.
 
 ## Inline Suppressions
 
-Suppress specific rules using HTML comments in your CLAUDE.md:
+Suppress specific rules using HTML comments in your primary instruction file:
 
 ```markdown
 <!-- lint-disable staleness-signals -->
@@ -115,6 +154,7 @@ Create a `.claude-lint.json` in your repo root to customize behavior:
 
 ```json
 {
+  "extends": "core",
   "rules": {
     "staleness-signals": { "enabled": false },
     "context-budget": { "maxPoints": 15 }
@@ -125,6 +165,12 @@ Create a `.claude-lint.json` in your repo root to customize behavior:
   "ignore": ["tier-separation"]
 }
 ```
+
+Built-in presets are `core`, `recommended`, `strict`, `relaxed`, and `objective`.
+
+- `core` is the recommended trust gate for local hooks and early CI adoption. It keeps hard-evidence rules for validation commands, stale references, dangerous commands, secret exposure, scope escape, MCP references, and scoped-rule integrity.
+- `objective` is a broader lower-noise profile that still keeps some deterministic hygiene checks.
+- `recommended`, `strict`, and `relaxed` tune the full scorecard posture.
 
 ## Custom Rules
 
@@ -154,15 +200,34 @@ The `--lsp` flag starts a Language Server Protocol server over stdin/stdout. Thi
 
 ## Watch Mode
 
-The `--watch` flag monitors CLAUDE.md, README.md, `.claude/`, and config files for changes, automatically re-linting on save with a 300ms debounce.
+The `--watch` flag monitors supported agent instruction files, README.md, `.claude/`, and config files for changes, automatically re-linting on save with a 300ms debounce.
 
 ## CI Integration
 
-Use `--fail-under` and `--sarif` for CI pipelines. A GitHub Action workflow is included at `.github/workflows/claude-md-lint.yml`.
+Use `--preset core`, `--fail-under`, and `--sarif` for blocking CI pipelines. A GitHub Action workflow is included at `.github/workflows/claude-md-lint.yml`.
 
 Use `--github-comment` to automatically post the scorecard as a comment on the current PR (requires the `gh` CLI).
 
-A pre-commit hook config is also available at `.pre-commit-hooks.yaml`.
+## Local Git Hooks
+
+This works locally without GitHub. Install a native git pre-commit hook from any git repo:
+
+```bash
+npx claude-md-lint --install-hook --fail-under 90
+```
+
+The installer writes a managed block to `.git/hooks/pre-commit`. If a hook already exists, the managed block is appended and future installs update only that block. Installed hooks use `--preset core` by default so local commits are blocked by trust-gate findings, not advisory prose preferences.
+
+Useful local commands:
+
+```bash
+npx claude-md-lint --hook-status
+npx claude-md-lint --install-hook --preset strict
+npx claude-md-lint --uninstall-hook
+AGENT_LINT_SKIP=1 git commit -m "skip agent lint once"
+```
+
+A Python `pre-commit` framework manifest is also available at `.pre-commit-hooks.yaml` for teams that already use `pre-commit`.
 
 ## Grading Scale
 

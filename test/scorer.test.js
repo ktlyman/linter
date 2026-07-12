@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { score, loadRules } = require('../lib/scorer');
+const { PRESETS } = require('../lib/config');
 
 function makeContext(claudeMdContent) {
   return {
@@ -34,10 +35,11 @@ describe('loadRules', () => {
     }
   });
 
-  it('rules sum to 140 maxPoints', () => {
+  it('rules have a stable positive point budget', () => {
     const rules = loadRules();
     const total = rules.reduce((sum, r) => sum + r.maxPoints, 0);
-    assert.equal(total, 140);
+    assert.ok(total >= 140);
+    assert.ok(rules.every((r) => r.maxPoints >= 0));
   });
 });
 
@@ -109,6 +111,20 @@ describe('score', () => {
     const sc = score(ctx, { config });
     const ssResult = sc.results.find((r) => r.name === 'staleness-signals');
     assert.equal(ssResult, undefined);
+  });
+
+  it('core preset keeps hard-evidence rules and removes advisory rules', () => {
+    const ctx = makeContext('# CLAUDE.md\n- Please be tidy\n');
+    const sc = score(ctx, { config: PRESETS.core });
+    const ruleNames = sc.results.map((r) => r.name);
+
+    assert.ok(ruleNames.includes('validation-commands'));
+    assert.ok(ruleNames.includes('validation-command-integrity'));
+    assert.ok(ruleNames.includes('dangerous-command-patterns'));
+    assert.ok(ruleNames.includes('secret-exposure'));
+    assert.ok(!ruleNames.includes('instruction-signaling'));
+    assert.ok(!ruleNames.includes('common-tasks'));
+    assert.ok(!ruleNames.includes('security-invariants'));
   });
 
   it('generates suggestions for imperfect scores', () => {

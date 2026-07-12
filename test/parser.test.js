@@ -68,6 +68,14 @@ describe('parseRepo', () => {
     assert.ok(ctx.agentFiles.length >= 1);
   });
 
+  it('detects AGENTS.md as agent file', () => {
+    const dir = makeTmpDir({ 'AGENTS.md': '# Agents\n- You MUST run tests\n' });
+    const ctx = parseRepo(dir, { format: 'auto' });
+    assert.ok(ctx.claudeMd);
+    assert.equal(ctx.detectedFormat, 'agents');
+    assert.equal(ctx.claudeMd.relativePath, 'AGENTS.md');
+  });
+
   it('detects .github/copilot-instructions.md', () => {
     const dir = makeTmpDir({ '.github/copilot-instructions.md': '# Copilot\n- Rule 1\n' });
     const ctx = parseRepo(dir, { format: 'auto' });
@@ -85,11 +93,12 @@ describe('parseRepo', () => {
   it('prefers CLAUDE.md over other formats in auto mode', () => {
     const dir = makeTmpDir({
       'CLAUDE.md': '# Claude\n',
+      'AGENTS.md': '# Agents\n',
       '.cursorrules': '# Cursor\n',
     });
     const ctx = parseRepo(dir, { format: 'auto' });
     assert.equal(ctx.detectedFormat, 'claude');
-    assert.equal(ctx.agentFiles.length, 2);
+    assert.equal(ctx.agentFiles.length, 3);
   });
 
   it('respects explicit format selection', () => {
@@ -102,6 +111,16 @@ describe('parseRepo', () => {
     assert.ok(ctx.claudeMd.relativePath === '.cursorrules');
   });
 
+  it('respects explicit AGENTS.md format selection', () => {
+    const dir = makeTmpDir({
+      'CLAUDE.md': '# Claude\n',
+      'AGENTS.md': '# Agents\n',
+    });
+    const ctx = parseRepo(dir, { format: 'agents' });
+    assert.equal(ctx.detectedFormat, 'agents');
+    assert.equal(ctx.claudeMd.relativePath, 'AGENTS.md');
+  });
+
   it('returns null claudeMd when no agent files exist', () => {
     const dir = makeTmpDir({ 'README.md': '# Project\n' });
     const ctx = parseRepo(dir, { format: 'auto' });
@@ -111,15 +130,43 @@ describe('parseRepo', () => {
   it('populates agentFiles with all detected formats', () => {
     const dir = makeTmpDir({
       'CLAUDE.md': '# Claude\n',
+      'AGENTS.md': '# Agents\n',
       '.cursorrules': '# Cursor\n',
       '.windsurfrules': '# Windsurf\n',
     });
     const ctx = parseRepo(dir, { format: 'auto' });
-    assert.equal(ctx.agentFiles.length, 3);
+    assert.equal(ctx.agentFiles.length, 4);
     const formats = ctx.agentFiles.map((f) => f.format);
     assert.ok(formats.includes('claude'));
+    assert.ok(formats.includes('agents'));
     assert.ok(formats.includes('cursorrules'));
     assert.ok(formats.includes('windsurf'));
+  });
+
+  it('discovers AGENTS.md files in recursive mode', () => {
+    const dir = makeTmpDir({
+      'AGENTS.md': '# Root',
+      'packages/foo/AGENTS.md': '# Foo',
+    });
+    const ctx = parseRepo(dir, { recursive: true, depth: 2, format: 'agents' });
+    assert.equal(ctx.detectedFormat, 'agents');
+    assert.ok(ctx.subprojects.some((sub) => sub.relativePath === path.join('packages', 'foo')));
+  });
+
+  it('builds a source graph for modern agent surfaces', () => {
+    const dir = makeTmpDir({
+      'AGENTS.md': '# Root',
+      'packages/foo/AGENTS.md': '# Foo',
+      '.github/instructions/tests.instructions.md': '---\napplyTo: tests/**\n---\nRun tests',
+      '.claude/skills/review/SKILL.md': '---\nname: review\ndescription: Review code changes\n---\nSkill body',
+      '.mcp.json': JSON.stringify({ mcpServers: { github: { command: 'node' } } }),
+    });
+    const ctx = parseRepo(dir, { format: 'agents' });
+    assert.ok(ctx.sourceGraph);
+    assert.ok(ctx.sources.some((source) => source.relativePath === 'packages/foo/AGENTS.md'));
+    assert.ok(ctx.sources.some((source) => source.kind === 'skill' && source.relativePath === '.claude/skills/review/SKILL.md'));
+    assert.ok(ctx.sourceGraph.skills.some((skill) => skill.name === 'review'));
+    assert.ok(ctx.sourceGraph.mcpServers.some((server) => server.name === 'github'));
   });
 });
 

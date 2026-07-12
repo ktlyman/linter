@@ -80,6 +80,9 @@ describe('generateCITemplate', () => {
     assert.ok(template.includes('runs-on: ubuntu-latest'));
     assert.ok(template.includes('claude-md-lint'));
     assert.ok(template.includes('security-events: write'));
+    assert.ok(template.includes('AGENTS.md'));
+    assert.ok(template.includes('npx claude-md-lint'));
+    assert.ok(template.includes('--preset core --fail-under 90'));
   });
 
   it('generates GitLab CI YAML', () => {
@@ -87,6 +90,8 @@ describe('generateCITemplate', () => {
     assert.ok(template);
     assert.ok(template.includes('image: node:20-slim'));
     assert.ok(template.includes('npx claude-md-lint'));
+    assert.ok(template.includes('--preset core --fail-under 90'));
+    assert.ok(template.includes('.github/instructions/**/*'));
   });
 
   it('generates Bitbucket Pipelines YAML', () => {
@@ -94,6 +99,8 @@ describe('generateCITemplate', () => {
     assert.ok(template);
     assert.ok(template.includes('pipelines:'));
     assert.ok(template.includes('npx claude-md-lint'));
+    assert.ok(template.includes('--preset core --fail-under 90'));
+    assert.ok(template.includes('"AGENTS.md"'));
   });
 
   it('generates CircleCI YAML', () => {
@@ -101,6 +108,7 @@ describe('generateCITemplate', () => {
     assert.ok(template);
     assert.ok(template.includes('version: 2.1'));
     assert.ok(template.includes('npx claude-md-lint'));
+    assert.ok(template.includes('--preset core --fail-under 90'));
   });
 
   it('returns null for unknown provider', () => {

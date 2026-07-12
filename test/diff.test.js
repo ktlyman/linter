@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseDiffLineNumbers, filterByDiff } = require('../lib/diff');
+const { parseDiffLineNumbers, filterByDiff, isSafeGitRef } = require('../lib/diff');
 
 describe('parseDiffLineNumbers', () => {
   it('parses added lines from a unified diff', () => {
@@ -178,5 +178,18 @@ describe('filterByDiff', () => {
     const filtered = filterByDiff(scorecard, changedLines);
     assert.equal(filtered.score, 100);
     assert.equal(filtered.grade, 'A');
+  });
+});
+
+describe('isSafeGitRef', () => {
+  it('accepts common git refs', () => {
+    assert.equal(isSafeGitRef('main'), true);
+    assert.equal(isSafeGitRef('origin/main'), true);
+    assert.equal(isSafeGitRef('HEAD~1'), true);
+  });
+
+  it('rejects option-like or shell-like refs', () => {
+    assert.equal(isSafeGitRef('--no-index'), false);
+    assert.equal(isSafeGitRef('main; echo nope'), false);
   });
 });

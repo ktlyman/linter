@@ -1,21 +1,27 @@
 {
   "name": "claude-md-lint",
   "version": "1.2.0",
-  "description": "Linter and scorer for CLAUDE.md documentation architecture in agent-maintained codebases",
+  "description": "Linter and scorer for agent instruction files in agent-maintained codebases",
   "main": "index.js",
   "bin": {
+    "agent-lint": "index.js",
     "claude-md-lint": "index.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "lint": "node index.js .",
+    "lint:core": "node index.js . --preset core --fail-under 90",
     "lint:json": "node index.js . --json",
     "lint:verbose": "node index.js . --verbose",
+    "lint:sources": "node index.js . --sources",
     "lint:sarif": "node index.js . --sarif",
+    "hook:install": "node index.js . --install-hook",
+    "hook:status": "node index.js . --hook-status",
     "prepublishOnly": "node --test test/*.test.js && node index.js . --json"
   },
   "keywords": [
     "claude",
+    "agents",
     "lint",
     "markdown",
     "documentation",

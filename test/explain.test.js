@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { formatExplanation, listRules, EXPLANATIONS } = require('../lib/explain');
+const { loadRules } = require('../lib/scorer');
 
 describe('formatExplanation', () => {
   it('returns formatted explanation for a valid rule', () => {
@@ -22,14 +23,18 @@ describe('formatExplanation', () => {
     assert.ok(output.includes('Available rules'));
   });
 
-  it('includes all 18 rules in explanations', () => {
+  it('includes every built-in rule in explanations', () => {
     const ruleNames = Object.keys(EXPLANATIONS);
-    assert.equal(ruleNames.length, 18);
+    const builtInRuleNames = loadRules().map((rule) => rule.name);
+    for (const name of builtInRuleNames) {
+      assert.ok(ruleNames.includes(name), `${name} missing from explanations`);
+    }
     assert.ok(ruleNames.includes('context-budget'));
     assert.ok(ruleNames.includes('link-path-validation'));
     assert.ok(ruleNames.includes('section-ordering'));
     assert.ok(ruleNames.includes('readability'));
     assert.ok(ruleNames.includes('cross-file-consistency'));
+    assert.ok(ruleNames.includes('dangerous-command-patterns'));
   });
 });
 

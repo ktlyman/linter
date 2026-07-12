@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { loadConfig, DEFAULT_CONFIG, PRESETS, resolveExtends } = require('../lib/config');
+const { loadConfig, DEFAULT_CONFIG, PRESETS, resolveExtends, applyPreset } = require('../lib/config');
 
 function makeTmpDir(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-lint-config-'));
@@ -72,6 +72,16 @@ describe('loadConfig', () => {
     assert.equal(config.rules['staleness-signals'].enabled, false);
   });
 
+  it('applies extends with core preset', () => {
+    const dir = makeTmpDir({
+      '.claude-lint.json': JSON.stringify({ extends: 'core' }),
+    });
+    const config = loadConfig(dir);
+    assert.equal(config.rules['instruction-signaling'].enabled, false);
+    assert.equal(config.rules['security-invariants'].enabled, false);
+    assert.equal(config.rules['validation-commands'], undefined);
+  });
+
   it('allows user overrides on top of extends', () => {
     const dir = makeTmpDir({
       '.claude-lint.json': JSON.stringify({
@@ -135,10 +145,30 @@ describe('resolveExtends', () => {
   });
 });
 
+describe('applyPreset', () => {
+  it('applies a preset on top of an existing config', () => {
+    const config = {
+      rules: { 'instruction-signaling': { enabled: true } },
+      thresholds: {},
+      ignore: [],
+    };
+    const result = applyPreset(config, 'core', '/tmp');
+    assert.equal(result.rules['instruction-signaling'].enabled, false);
+    assert.equal(result._preset, 'core');
+  });
+
+  it('reports unknown presets', () => {
+    const result = applyPreset(DEFAULT_CONFIG, 'missing', '/tmp');
+    assert.ok(result._configError.includes('missing'));
+  });
+});
+
 describe('PRESETS', () => {
-  it('includes recommended, strict, and relaxed', () => {
+  it('includes core, recommended, strict, relaxed, and objective', () => {
+    assert.ok(PRESETS.core);
     assert.ok(PRESETS.recommended);
     assert.ok(PRESETS.strict);
     assert.ok(PRESETS.relaxed);
+    assert.ok(PRESETS.objective);
   });
 });
