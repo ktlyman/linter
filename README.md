@@ -82,6 +82,9 @@ npx claude-md-lint --recursive --depth 3
 npx claude-md-lint --format agents .
 npx claude-md-lint --format cursorrules .
 
+# Lint a machine/user-level contract file (waives repo-only expectations)
+npx claude-md-lint ~/Projects --scope machine
+
 # Save/compare score baselines
 npx claude-md-lint --baseline-save
 npx claude-md-lint --baseline-compare
@@ -112,6 +115,7 @@ npx claude-md-lint --github-comment
 | scope-escape-detection | 10 | Instructions stay within repository boundaries and avoid policy-bypass guidance |
 | validation-command-integrity | 10 | Validation commands resolve to real scripts/files and do not suppress failures |
 | mcp-reference-integrity | 5 | Referenced MCP servers/tools resolve to discovered MCP manifests |
+| instruction-contradictions | 10 | No surface prohibits a command that another surface instructs |
 | context-budget | 10 | Primary instruction file <=150 lines, rule files <=80 lines |
 | validation-commands | 15 | At least one build/test/lint command present |
 | tier-separation | 10 | No README-style or runbook content in the instruction file |
@@ -148,9 +152,30 @@ Suppress specific rules using HTML comments in your primary instruction file:
 - This line has an inline suppression <!-- lint-disable-line context-budget -->
 ```
 
+## Instruction Scope
+
+Most instruction files are repo-scoped: paths must stay inside the repository
+and a project is expected to document its build/test commands. A machine-level
+contract file (for example a `~/Projects/CLAUDE.md` that sets rules for a whole
+development machine) is different: home and absolute paths are its subject
+matter, and there is no project to build. `--scope machine` (or `"scope":
+"machine"` in config) switches the affected rules accordingly — absolute and
+`~/` paths are validated for existence instead of flagged as escapes, and the
+validation-commands requirement is waived. Policy-bypass and failure-suppression
+checks stay active in both scopes.
+
+Trust note: machine scope waives security checks, and config lives in the
+(untrusted) linted repo, so scope is **only** settable via the `--scope` CLI
+flag — a repo cannot grant itself machine scope through its own config. A CI
+trust gate over third-party repos therefore stays repo-scoped no matter what
+the repo ships.
+
 ## Configuration
 
-Create a `.claude-lint.json` in your repo root to customize behavior:
+Create a `.claude-lint.json` in your repo root to customize behavior
+(configuration is JSON-only: a `.js` config would execute the linted repo's
+code, so it is deliberately unsupported — the same applies to `extends`
+targets):
 
 ```json
 {
@@ -168,7 +193,7 @@ Create a `.claude-lint.json` in your repo root to customize behavior:
 
 Built-in presets are `core`, `recommended`, `strict`, `relaxed`, and `objective`.
 
-- `core` is the recommended trust gate for local hooks and early CI adoption. It keeps hard-evidence rules for validation commands, stale references, dangerous commands, secret exposure, scope escape, MCP references, and scoped-rule integrity.
+- `core` is the recommended trust gate for local hooks and early CI adoption. It keeps hard-evidence rules for validation commands, stale references, dangerous commands, secret exposure, scope escape, cross-surface contradictions, MCP references, and scoped-rule integrity.
 - `objective` is a broader lower-noise profile that still keeps some deterministic hygiene checks.
 - `recommended`, `strict`, and `relaxed` tune the full scorecard posture.
 
@@ -187,6 +212,11 @@ module.exports = {
   },
 };
 ```
+
+Detail entries should be structured objects `{ file, line, message, excerpt }`
+(the `detail()` helper in rule modules shows the shape); this is what makes
+SARIF locations, inline suppressions, and `--diff` filtering precise. Plain
+strings are still accepted and attributed to the primary instruction file.
 
 Rules can also be published as npm packages and loaded by name:
 
@@ -217,6 +247,11 @@ npx claude-md-lint --install-hook --fail-under 90
 ```
 
 The installer writes a managed block to `.git/hooks/pre-commit`. If a hook already exists, the managed block is appended and future installs update only that block. Installed hooks use `--preset core` by default so local commits are blocked by trust-gate findings, not advisory prose preferences.
+
+Linked worktrees are supported: the hook is installed into the common git
+directory that git actually reads. If `core.hooksPath` is configured, the
+installer refuses with a clear message instead of writing somewhere git
+ignores.
 
 Useful local commands:
 

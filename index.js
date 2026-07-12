@@ -58,6 +58,7 @@ function main() {
   let installHook = false;
   let uninstallHook = false;
   let hookStatus = false;
+  let scope = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -140,6 +141,12 @@ function main() {
       ciProvider = args[++i];
       if (!ciProvider || !['github', 'gitlab', 'bitbucket', 'circle'].includes(ciProvider)) {
         console.error('Error: --ci must be one of: github, gitlab, bitbucket, circle');
+        process.exit(1);
+      }
+    } else if (arg === '--scope') {
+      scope = args[++i];
+      if (!scope || !['repo', 'machine'].includes(scope)) {
+        console.error('Error: --scope must be one of: repo, machine');
         process.exit(1);
       }
     } else if (arg === '--install-hook') {
@@ -243,26 +250,33 @@ function main() {
   // Handle --watch
   if (doWatch) {
     startWatch(repoPath, () => {
-      runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave });
+      runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, isWatch: true });
     });
     return;
   }
 
   // Normal lint run
-  runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave });
+  runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope });
 }
 
 function runLint(repoPath, opts) {
-  const { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave } = opts;
+  const { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, isWatch } = opts;
 
   // Load config
   let config = loadConfig(repoPath);
   if (preset) {
     config = applyPreset(config, preset, repoPath);
   }
+  if (config._configError) {
+    process.stderr.write(`\x1b[33m⚠\x1b[0m Config problem: ${config._configError}\n`);
+  }
+
+  // Scope is CLI-only: machine scope waives security checks, so a linted
+  // repo must never be able to grant it to itself via config.
+  const effectiveScope = scope === 'machine' ? 'machine' : 'repo';
 
   // Parse the repository with format support
-  const context = parseRepo(repoPath, { recursive, depth, format: format || 'auto' });
+  const context = parseRepo(repoPath, { recursive, depth, format: format || 'auto', scope: effectiveScope });
 
   if (sourcesOutput) {
     if (jsonOutput) {
@@ -347,10 +361,18 @@ function runLint(repoPath, opts) {
         console.error(`\x1b[33m⚠\x1b[0m Could not compute diff against "${diffBase}" (is this a git repo?)`);
       }
     } else {
-      const filtered = filterByDiff(scorecard, changedLines);
+      const filtered = filterByDiff(scorecard, changedLines, context.claudeMd.relativePath);
       filtered.diffBase = diffBase;
       Object.assign(scorecard, filtered);
     }
+  }
+
+  // Monorepo subproject scores are part of the scorecard in every output mode
+  if (recursive && context.subprojects.length > 0) {
+    scorecard.subprojects = context.subprojects.map((sub) => {
+      const subScorecard = score(sub.context, { config });
+      return { path: sub.relativePath, grade: subScorecard.grade, score: subScorecard.score };
+    });
   }
 
   // Output results
@@ -377,13 +399,12 @@ function runLint(repoPath, opts) {
     }
 
     // Monorepo subproject summary
-    if (recursive && context.subprojects.length > 0) {
+    if (scorecard.subprojects && scorecard.subprojects.length > 0) {
       console.log(`\x1b[1m  Subprojects\x1b[0m`);
       console.log(`  ${'─'.repeat(52)}`);
-      for (const sub of context.subprojects) {
-        const subScorecard = score(sub.context, { config });
-        const gradeColor = subScorecard.grade === 'A' || subScorecard.grade === 'B' ? '\x1b[32m' : subScorecard.grade === 'C' ? '\x1b[33m' : '\x1b[31m';
-        console.log(`  ${gradeColor}${subScorecard.grade}\x1b[0m  \x1b[2m(${subScorecard.score}/100)\x1b[0m  ${sub.relativePath}/`);
+      for (const sub of scorecard.subprojects) {
+        const gradeColor = sub.grade === 'A' || sub.grade === 'B' ? '\x1b[32m' : sub.grade === 'C' ? '\x1b[33m' : '\x1b[31m';
+        console.log(`  ${gradeColor}${sub.grade}\x1b[0m  \x1b[2m(${sub.score}/100)\x1b[0m  ${sub.path}/`);
       }
       console.log('');
     }
@@ -410,11 +431,19 @@ function runLint(repoPath, opts) {
     }
   }
 
-  // Exit code logic
-  if (failUnder !== null && scorecard.score < failUnder) {
-    process.exit(2);
-  } else if (scorecard.grade === 'F') {
-    process.exit(2);
+  // Exit code logic. In watch mode the process must keep running: report
+  // the would-be failure instead of exiting.
+  const failing =
+    (failUnder !== null && scorecard.score < failUnder) || scorecard.grade === 'F';
+  if (failing) {
+    if (isWatch) {
+      const reason = failUnder !== null && scorecard.score < failUnder
+        ? `score ${scorecard.score} is below --fail-under ${failUnder}`
+        : `grade is ${scorecard.grade}`;
+      console.log(`\x1b[31m✗\x1b[0m Failing (${reason}) — still watching for changes...`);
+    } else {
+      process.exit(2);
+    }
   }
 }
 
@@ -538,6 +567,10 @@ Options:
   --fail-under <N>    Exit with code 2 if score is below N (0-100)
   --diff <ref>        Only report violations on lines changed since <ref>
   --format <fmt>      Agent config format: ${FORMAT_CHOICES.join(', ')}
+  --scope <scope>     Instruction scope: repo (default) or machine. Machine
+                      scope is for machine/user-level contract files: home and
+                      absolute paths are validated instead of flagged, and
+                      repo-only requirements (build commands) are waived.
   --rules-dir <path>  Load additional custom rules (directory or npm package)
   --recursive, -r     Discover and lint agent instruction files in subdirectories
   --depth <N>         Max depth for recursive discovery (default: 1)
