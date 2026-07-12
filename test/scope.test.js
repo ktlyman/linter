@@ -102,3 +102,23 @@ describe('machine scope', () => {
     assert.ok(machineResult.details.some((d) => d.message.includes('suppresses failures')));
   });
 });
+
+describe('--skip-if-absent behavior', () => {
+  const { execFileSync } = require('child_process');
+  const cliPath = path.join(__dirname, '..', 'index.js');
+
+  it('exits 0 on a repo with no agent instruction file', () => {
+    const dir = makeTmpDir({ 'README.md': '# just a readme\n' });
+    // Without the flag: exit 1.
+    let failed = false;
+    try {
+      execFileSync('node', [cliPath, dir], { stdio: 'pipe' });
+    } catch (e) {
+      failed = true;
+    }
+    assert.equal(failed, true);
+    // With the flag: exit 0 (pass quietly).
+    const out = execFileSync('node', [cliPath, dir, '--skip-if-absent'], { stdio: 'pipe', encoding: 'utf8' });
+    assert.equal(typeof out, 'string');
+  });
+});

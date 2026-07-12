@@ -59,6 +59,7 @@ function main() {
   let uninstallHook = false;
   let hookStatus = false;
   let scope = null;
+  let skipIfAbsent = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -149,6 +150,8 @@ function main() {
         console.error('Error: --scope must be one of: repo, machine');
         process.exit(1);
       }
+    } else if (arg === '--skip-if-absent') {
+      skipIfAbsent = true;
     } else if (arg === '--install-hook') {
       installHook = true;
     } else if (arg === '--uninstall-hook') {
@@ -250,17 +253,17 @@ function main() {
   // Handle --watch
   if (doWatch) {
     startWatch(repoPath, () => {
-      runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, isWatch: true });
+      runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, skipIfAbsent, isWatch: true });
     });
     return;
   }
 
   // Normal lint run
-  runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope });
+  runLint(repoPath, { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, skipIfAbsent });
 }
 
 function runLint(repoPath, opts) {
-  const { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, isWatch } = opts;
+  const { jsonOutput, sarifOutput, markdownOutput, sourcesOutput, preset, verbose, fix, dryRun, failUnder, customRulesDir, recursive, depth, baselineSave, baselineCompare, githubComment, diffBase, format, historySave, scope, skipIfAbsent, isWatch } = opts;
 
   // Load config
   let config = loadConfig(repoPath);
@@ -290,6 +293,14 @@ function runLint(repoPath, opts) {
   }
 
   if (!context.claudeMd) {
+    // In a pre-commit gate, a repo with no agent instruction file has nothing
+    // to check — pass quietly instead of blocking the commit.
+    if (skipIfAbsent) {
+      if (!jsonOutput && !sarifOutput) {
+        process.stderr.write(`\x1b[2mclaude-md-lint: no agent instruction file in ${repoPath} — skipped\x1b[0m\n`);
+      }
+      return;
+    }
     const supportedFiles = getSupportedAgentFiles();
     if (jsonOutput) {
       console.log(JSON.stringify({
@@ -580,6 +591,8 @@ Options:
   --history-show      Display score trend history with sparkline
   --init              Generate a CLAUDE.md scaffold based on project detection
   --ci <provider>     Generate CI template (github, gitlab, bitbucket, circle)
+  --skip-if-absent    Exit 0 (pass) when the repo has no agent instruction
+                      file, instead of erroring — used by installed hooks
   --install-hook      Install/update a local git pre-commit hook
   --uninstall-hook    Remove the managed local git pre-commit hook block
   --hook-status       Show local git pre-commit hook status

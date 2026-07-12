@@ -52,6 +52,11 @@ describe('generateManagedBlock', () => {
     assert.ok(block.includes('AGENT_LINT_SKIP'));
   });
 
+  it('passes --skip-if-absent so repos without an agent file are not blocked', () => {
+    const block = generateManagedBlock({ failUnder: 90 });
+    assert.ok(block.includes('--skip-if-absent'));
+  });
+
   it('falls back to the default threshold for invalid values', () => {
     const block = generateManagedBlock({ failUnder: 999 });
     assert.ok(block.includes('--fail-under 80'));
