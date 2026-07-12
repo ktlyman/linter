@@ -134,8 +134,25 @@ npx claude-md-lint --github-comment
 | error-handling-guidance | 5 | Error handling patterns and exception conventions are documented |
 | gotchas-and-constraints | 5 | Project-specific gotchas or hard-won lessons are documented |
 | testing-guidance | 5 | Testing guidance goes beyond simply listing test commands |
+| actionability | 5 | Instruction bullets are concrete and verifiable, not vague or vacuous |
+| repo-grounding | 5 | Instructions reference the repository's real toolchain (waived under machine scope) |
 
 Results are also grouped into categories such as `security`, `correctness`, `consistency`, `maintainability`, `guidance`, `efficiency`, and `style`.
+
+### Why actionability and repo-grounding matter
+
+- **actionability** catches the instructions that read well but tell the agent
+  nothing it can do. A bullet like "write clean code" or "follow best
+  practices" has no command, file, pattern, or observable outcome behind it,
+  so the agent cannot tell whether it complied — and the vacuous line dilutes
+  the instructions that do carry weight. The rule flags such bullets so they
+  can be rewritten into something verifiable (or dropped).
+- **repo-grounding** catches instruction files that never mention the
+  repository they govern — no real command, file, directory, or manifest from
+  this project. That pattern usually means generic boilerplate was copied in
+  from elsewhere, steering the agent toward conventions the repo does not
+  actually use. Because a machine- or user-level contract has no single
+  project to ground against, this rule is waived under `--scope machine`.
 
 ## Inline Suppressions
 
@@ -150,7 +167,13 @@ Suppress specific rules using HTML comments in your primary instruction file:
 - This bullet intentionally lacks MUST/SHOULD
 
 - This line has an inline suppression <!-- lint-disable-line context-budget -->
+
+- Run `sudo bash setup.sh` once <!-- lint-disable-line dangerous-command-patterns (deliberate one-time provisioning) -->
 ```
+
+A free-text rationale may follow the rule name inside the comment (avoid `>`
+in the rationale). Suppressions are per-file: a comment only suppresses
+findings located in the file that contains it.
 
 ## Instruction Scope
 
@@ -158,8 +181,8 @@ Most instruction files are repo-scoped: paths must stay inside the repository
 and a project is expected to document its build/test commands. A machine-level
 contract file (for example a `~/Projects/CLAUDE.md` that sets rules for a whole
 development machine) is different: home and absolute paths are its subject
-matter, and there is no project to build. `--scope machine` (or `"scope":
-"machine"` in config) switches the affected rules accordingly — absolute and
+matter, and there is no project to build. `--scope machine` switches the
+affected rules accordingly — absolute and
 `~/` paths are validated for existence instead of flagged as escapes, and the
 validation-commands requirement is waived. Policy-bypass and failure-suppression
 checks stay active in both scopes.
@@ -276,6 +299,11 @@ A Python `pre-commit` framework manifest is also available at `.pre-commit-hooks
 
 - Node.js >=18.0.0
 - Zero external dependencies
+
+## Changelog
+
+Notable changes — including the breaking changes in 2.0.0 — are recorded in
+[CHANGELOG.md](CHANGELOG.md), following the Keep a Changelog format.
 
 ## License
 
