@@ -128,3 +128,32 @@ describe('parseSuppressions', () => {
     assert.equal(fn('rule-b', 5), true);
   });
 });
+
+describe('suppression comments with rationale text', () => {
+  it('parses a rule-specific disable-line with a trailing rationale', () => {
+    const isSup = parseSuppressions('a\n`sudo x` <!-- lint-disable-line dangerous-command-patterns (deliberate one-time provisioning) -->\nb');
+    assert.equal(isSup('dangerous-command-patterns', 2), true);
+    assert.equal(isSup('secret-exposure', 2), false);
+  });
+
+  it('parses a bare disable-line with a rationale as wildcard', () => {
+    const isSup = parseSuppressions('x <!-- lint-disable-line -- reviewed 2026-07 -->');
+    assert.equal(isSup('any-rule', 1), true);
+  });
+
+  it('parses disable-next-line with rationale', () => {
+    const isSup = parseSuppressions('<!-- lint-disable-next-line staleness-signals (intentional TODO) -->\n- TODO: keep');
+    assert.equal(isSup('staleness-signals', 2), true);
+  });
+
+  it('block disable with rationale still ends at lint-enable', () => {
+    const isSup = parseSuppressions([
+      '<!-- lint-disable readability (long table ahead) -->',
+      'suppressed line',
+      '<!-- lint-enable readability -->',
+      'active line',
+    ].join('\n'));
+    assert.equal(isSup('readability', 2), true);
+    assert.equal(isSup('readability', 4), false);
+  });
+});

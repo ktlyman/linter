@@ -336,3 +336,46 @@ describe('cross-file-consistency', () => {
     fs.rmSync(tmpDir, { recursive: true });
   });
 });
+
+describe('link-path-validation template and convention references', () => {
+  const rule = require('../lib/rules/link-path-validation');
+  const { parseRepo } = require('../lib/parser');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  function mk(files) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-lint-lpv-'));
+    for (const [name, content] of Object.entries(files)) {
+      const p = path.join(dir, name);
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, content);
+    }
+    return dir;
+  }
+
+  it('skips template placeholder references', () => {
+    const dir = mk({
+      'CLAUDE.md': '# R\n- Every DoD is a script under `eval/acceptance/<pkg>.sh`\n- Docs live at `docs/{name}.md`\n',
+    });
+    const result = rule.check(parseRepo(dir));
+    assert.equal(result.passed, true);
+  });
+
+  it('accepts a bare filename that exists anywhere in the repo (convention reference)', () => {
+    const dir = mk({
+      'CLAUDE.md': '# R\n- Write the argument in the package\'s `NOTES.md`\n',
+      'eval/NOTES.md': '# notes\n',
+    });
+    const result = rule.check(parseRepo(dir));
+    assert.equal(result.passed, true);
+  });
+
+  it('still flags a bare filename that exists nowhere', () => {
+    const dir = mk({
+      'CLAUDE.md': '# R\n- See `TOTALLY-MISSING-FILE.md` for details\n',
+    });
+    const result = rule.check(parseRepo(dir));
+    assert.equal(result.passed, false);
+  });
+});
