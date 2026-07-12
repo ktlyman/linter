@@ -86,8 +86,8 @@ describe('link-path-validation', () => {
       '- Set `user.email` in git config',
       '- The client talks to `api.github.com`',
       '- Install `socket.io` for realtime',
-      '- This Mac is `kevins-macbook-pro-2026.tailf04a8.ts.net`',
-      '- MagicDNS suffix is `tailf04a8.ts.net`',
+      '- This Mac is `dev-laptop.tail1234.ts.net`',
+      '- MagicDNS suffix is `tail1234.ts.net`',
       '- Set the key `remote.origin.url` by hand',
       '- Uses the scoped package `@org/name`',
     ].join('\n');
