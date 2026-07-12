@@ -72,6 +72,26 @@ describe('context-budget', () => {
     const result = contextBudget.check(ctx);
     assert.ok(result.score < 10);
   });
+
+  it('attributes rule-file findings to the rule file, not the primary file', () => {
+    const ctx = makeContext('# Short\n', {
+      ruleFiles: [{ relativePath: '.claude/rules/big.md', lineCount: 100 }],
+    });
+    const result = contextBudget.check(ctx);
+    const ruleDetail = result.details.find((d) => d.file === '.claude/rules/big.md');
+    assert.ok(ruleDetail, 'expected a structured detail attributed to the rule file');
+    assert.equal(ruleDetail.line, 1);
+    assert.match(ruleDetail.message, /exceeds 80-line limit/);
+  });
+
+  it('emits structured details with line anchor for oversized primary file', () => {
+    const content = Array(210).fill('line').join('\n');
+    const ctx = makeContext(content);
+    const result = contextBudget.check(ctx);
+    assert.equal(result.details[0].file, 'CLAUDE.md');
+    assert.equal(result.details[0].line, 1);
+    assert.match(result.details[0].message, /exceeds 200-line hard limit/);
+  });
 });
 
 // ── validation-commands ─────────────────────────────
@@ -103,6 +123,46 @@ describe('validation-commands', () => {
     assert.equal(result.score, 0);
     assert.ok(!result.passed);
   });
+
+  it('does not count prose "make sure" as a command', () => {
+    const ctx = makeContext('Always make sure your changes are reviewed before merging.\n');
+    const result = validationCommands.check(ctx);
+    assert.equal(result.score, 0);
+    assert.ok(!result.passed);
+  });
+
+  it('does not count bare prose "make" or "make a/it/changes"', () => {
+    const ctx = makeContext('You can make it work.\nPlease make a branch first, then make changes.\n');
+    const result = validationCommands.check(ctx);
+    assert.ok(!result.passed);
+  });
+
+  it('counts make with a plausible target in prose', () => {
+    const ctx = makeContext('- Run make lint before committing\n');
+    const result = validationCommands.check(ctx);
+    assert.ok(result.passed);
+    assert.equal(result.details[0].message, 'Found command "make lint"');
+  });
+
+  it('counts bare make inside inline code', () => {
+    const ctx = makeContext('- Run `make` before committing\n');
+    const result = validationCommands.check(ctx);
+    assert.ok(result.passed);
+  });
+
+  it('counts make inside a fenced code block', () => {
+    const ctx = makeContext('# Build\n\n```bash\nmake\n```\n');
+    const result = validationCommands.check(ctx);
+    assert.ok(result.passed);
+  });
+
+  it('emits structured details with file and line', () => {
+    const ctx = makeContext('- Run `npm test` before committing\n');
+    const result = validationCommands.check(ctx);
+    assert.equal(result.details[0].file, 'CLAUDE.md');
+    assert.equal(result.details[0].line, 1);
+    assert.match(result.details[0].message, /Found command/);
+  });
 });
 
 // ── tier-separation ─────────────────────────────────
@@ -126,6 +186,25 @@ describe('tier-separation', () => {
     const result = tierSeparation.check(ctx);
     assert.ok(result.score < 10);
   });
+
+  it('ignores bash comments inside fenced code blocks', () => {
+    const ctx = makeContext(
+      '# CLAUDE.md\n\n```bash\n# install dependencies\nnpm ci\n# status check\nnpm test\n```\n'
+    );
+    const result = tierSeparation.check(ctx);
+    assert.equal(result.score, 10);
+    assert.ok(result.passed);
+  });
+
+  it('still flags real headings outside fences and emits structured details', () => {
+    const ctx = makeContext('## Installation\n\n```bash\n# install dependencies\n```\n');
+    const result = tierSeparation.check(ctx);
+    assert.ok(!result.passed);
+    assert.equal(result.details.length, 1);
+    assert.equal(result.details[0].file, 'CLAUDE.md');
+    assert.equal(result.details[0].line, 1);
+    assert.match(result.details[0].message, /installation section/);
+  });
 });
 
 // ── instruction-signaling ───────────────────────────
@@ -142,6 +221,45 @@ describe('instruction-signaling', () => {
     const ctx = makeContext('- Use strict mode\n- Run tests\n- Deploy to prod\n');
     const result = instructionSignaling.check(ctx);
     assert.ok(result.score < 5);
+  });
+
+  it('docks points for emphasis dilution when a large file is all MUST', () => {
+    const bullets = [];
+    for (let i = 0; i < 16; i++) bullets.push(`- You MUST run check number ${i}`);
+    const ctx = makeContext(bullets.join('\n') + '\n');
+    const result = instructionSignaling.check(ctx);
+    assert.equal(result.score, 8);
+    const dilution = result.details.find(
+      (d) => d && d.message && /Emphasis dilution/.test(d.message)
+    );
+    assert.ok(dilution, 'expected an emphasis-dilution detail');
+  });
+
+  it('does not dock a large file with a reasonable MUST/SHOULD mix', () => {
+    const bullets = [];
+    for (let i = 0; i < 8; i++) bullets.push(`- You MUST run check number ${i}`);
+    for (let i = 0; i < 8; i++) bullets.push(`- You SHOULD verify output number ${i}`);
+    const ctx = makeContext(bullets.join('\n') + '\n');
+    const result = instructionSignaling.check(ctx);
+    assert.equal(result.score, 10);
+    assert.ok(!result.details.some((d) => d && d.message && /Emphasis dilution/.test(d.message)));
+  });
+
+  it('does not dock small files that are all MUST', () => {
+    const ctx = makeContext('- You MUST use strict mode\n- You MUST run tests\n');
+    const result = instructionSignaling.check(ctx);
+    assert.equal(result.score, 10);
+  });
+
+  it('emits structured details for ambiguous bullets', () => {
+    const ctx = makeContext('- You MUST use strict mode\n- Run tests\n');
+    const result = instructionSignaling.check(ctx);
+    const ambiguousDetail = result.details.find(
+      (d) => d && d.message && /Ambiguous instruction/.test(d.message)
+    );
+    assert.ok(ambiguousDetail);
+    assert.equal(ambiguousDetail.file, 'CLAUDE.md');
+    assert.equal(ambiguousDetail.line, 2);
   });
 });
 
@@ -187,6 +305,30 @@ describe('one-instruction-per-bullet', () => {
     const ctx = makeContext('- Run the tests. Build the project. Deploy to staging.\n');
     const result = oneInstructionPerBullet.check(ctx);
     assert.ok(result.score < 10);
+    assert.equal(result.details[0].file, 'CLAUDE.md');
+    assert.equal(result.details[0].line, 1);
+    assert.match(result.details[0].message, /Bullet has \d+ instructions/);
+  });
+
+  it('treats a prohibition plus "instead" remedy as one instruction', () => {
+    const ctx = makeContext('- Do not use pip. Use uv instead.\n');
+    const result = oneInstructionPerBullet.check(ctx);
+    assert.equal(result.score, 10);
+    assert.ok(result.passed);
+  });
+
+  it('accepts the positive-negative-examples recommended fix shape', () => {
+    const content = '- MUST NOT use var. Instead, use const or let.\n';
+    const bulletResult = oneInstructionPerBullet.check(makeContext(content));
+    assert.ok(bulletResult.passed, 'one-instruction-per-bullet should not flag the remedy');
+    const pnResult = positiveNegativeExamples.check(makeContext(content));
+    assert.ok(pnResult.passed, 'positive-negative-examples should reward the remedy');
+  });
+
+  it('still flags two unrelated instructions even when one mentions instead', () => {
+    const ctx = makeContext('- Run the tests. Use uv instead of pip.\n');
+    const result = oneInstructionPerBullet.check(ctx);
+    assert.ok(result.score < 10);
   });
 });
 
@@ -223,6 +365,21 @@ describe('directory-structure', () => {
     });
     const result = directoryStructure.check(ctx);
     assert.ok(result.score < 10);
+    assert.equal(result.details[0].file, '.claude/rules/rule1.md');
+    assert.match(result.details[0].message, /Non-descriptive filename/);
+  });
+
+  it('attributes frontmatter findings to the rule file at line 1', () => {
+    const ctx = makeContext('# CLAUDE.md\n', {
+      ruleFiles: [
+        { name: 'auth-rules', relativePath: '.claude/rules/auth-rules.md', frontmatter: { description: 'x' } },
+      ],
+    });
+    const result = directoryStructure.check(ctx);
+    assert.ok(result.score < 10);
+    assert.equal(result.details[0].file, '.claude/rules/auth-rules.md');
+    assert.equal(result.details[0].line, 1);
+    assert.match(result.details[0].message, /missing paths\/globs/);
   });
 
   it('passes for descriptive filenames', () => {
@@ -254,6 +411,33 @@ describe('staleness-signals', () => {
     const ctx = makeContext('- FIXME: broken link\n');
     const result = stalenessSignals.check(ctx);
     assert.ok(result.score < 5);
+  });
+
+  it('emits structured details so suppression and --diff can match lines', () => {
+    const ctx = makeContext('# CLAUDE.md\n- TODO: add more rules\n');
+    const result = stalenessSignals.check(ctx);
+    assert.equal(result.details.length, 1);
+    assert.equal(result.details[0].file, 'CLAUDE.md');
+    assert.equal(result.details[0].line, 2);
+    assert.match(result.details[0].message, /Found "TODO"/);
+  });
+
+  it('attributes rule-file findings to the rule file', () => {
+    const ruleContent = '# Deploy\n\nWIP: finish this\n';
+    const ctx = makeContext('# CLAUDE.md\n', {
+      ruleFiles: [
+        {
+          relativePath: '.claude/rules/deploy.md',
+          content: ruleContent,
+          lines: ruleContent.split('\n'),
+          lineCount: ruleContent.split('\n').length,
+        },
+      ],
+    });
+    const result = stalenessSignals.check(ctx);
+    assert.equal(result.details.length, 1);
+    assert.equal(result.details[0].file, '.claude/rules/deploy.md');
+    assert.equal(result.details[0].line, 3);
   });
 });
 

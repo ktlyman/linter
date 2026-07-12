@@ -41,14 +41,18 @@ describe('link-path-validation', () => {
     assert.equal(result.score, 5);
   });
 
-  it('flags broken paths', () => {
+  it('flags broken paths with structured details', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
     fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
     const content = '# CLAUDE.md\n- Check `src/nonexistent.js`';
     const ctx = makeContext(content, { repoPath: tmpDir });
     const result = rule.check(ctx);
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('nonexistent')));
+    const broken = result.details.find((d) => d.excerpt && d.excerpt.includes('nonexistent'));
+    assert.ok(broken);
+    assert.equal(broken.file, 'CLAUDE.md');
+    assert.equal(broken.line, 2);
+    assert.ok(broken.message.includes('Path not found'));
     fs.rmSync(tmpDir, { recursive: true });
   });
 
@@ -59,7 +63,7 @@ describe('link-path-validation', () => {
     const ctx = makeContext(content, { repoPath: tmpDir });
     const result = rule.check(ctx);
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('escapes repository root')));
+    assert.ok(result.details.some((d) => d.message.includes('escapes repository root')));
     fs.rmSync(tmpDir, { recursive: true });
   });
 
@@ -70,6 +74,48 @@ describe('link-path-validation', () => {
     const ctx = makeContext(content, { repoPath: tmpDir });
     const result = rule.check(ctx);
     // npm test and git status are commands, not paths
+    assert.equal(result.passed, true);
+    fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('does not flag backticked dotted identifiers as paths', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
+    const content = [
+      '# CLAUDE.md',
+      '- Set `user.email` in git config',
+      '- The client talks to `api.github.com`',
+      '- Install `socket.io` for realtime',
+      '- This Mac is `kevins-macbook-pro-2026.tailf04a8.ts.net`',
+      '- MagicDNS suffix is `tailf04a8.ts.net`',
+      '- Set the key `remote.origin.url` by hand',
+      '- Uses the scoped package `@org/name`',
+    ].join('\n');
+    const ctx = makeContext(content, { repoPath: tmpDir });
+    const result = rule.check(ctx);
+    assert.equal(result.passed, true);
+    assert.equal(result.score, 5);
+    fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('still flags missing slash-less filenames with real extensions', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
+    const content = '# CLAUDE.md\n- Config lives in `missing-config.json`';
+    const ctx = makeContext(content, { repoPath: tmpDir });
+    const result = rule.check(ctx);
+    assert.equal(result.passed, false);
+    assert.ok(result.details.some((d) => d.excerpt === 'missing-config.json'));
+    fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('still validates existing slash-less filenames', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
+    fs.writeFileSync(path.join(tmpDir, 'setup.sh'), '');
+    const content = '# CLAUDE.md\n- Bootstrap with `setup.sh`';
+    const ctx = makeContext(content, { repoPath: tmpDir });
+    const result = rule.check(ctx);
     assert.equal(result.passed, true);
     fs.rmSync(tmpDir, { recursive: true });
   });
@@ -97,7 +143,7 @@ describe('section-ordering', () => {
     assert.equal(result.score, 5);
   });
 
-  it('flags sections out of order', () => {
+  it('flags sections out of order with structured details', () => {
     const content = [
       '# CLAUDE.md',
       '## Security',
@@ -107,7 +153,10 @@ describe('section-ordering', () => {
     ].join('\n');
     const result = rule.check(makeContext(content));
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('should appear before')));
+    const issue = result.details.find((d) => d.message.includes('should appear before'));
+    assert.ok(issue);
+    assert.equal(issue.file, 'CLAUDE.md');
+    assert.equal(issue.line, 4);
   });
 
   it('passes with only one recognized section', () => {
@@ -131,6 +180,36 @@ describe('section-ordering', () => {
     assert.equal(result.passed, true);
     assert.equal(result.score, 5);
   });
+
+  it('ignores bash comments inside fenced code blocks', () => {
+    const content = [
+      '# CLAUDE.md',
+      '## Testing',
+      '```bash',
+      '# build first',
+      'npm run build && npm test',
+      '```',
+    ].join('\n');
+    const result = rule.check(makeContext(content));
+    // "# build first" must not be parsed as a Validation Commands heading
+    assert.equal(result.passed, true);
+    assert.equal(result.score, 5);
+  });
+
+  it('ignores markdown headings inside fenced examples', () => {
+    const content = [
+      '# CLAUDE.md',
+      '## Commands',
+      '- stuff',
+      '## Security',
+      '```markdown',
+      '## Commands',
+      '```',
+    ].join('\n');
+    const result = rule.check(makeContext(content));
+    assert.equal(result.passed, true);
+    assert.equal(result.score, 5);
+  });
 });
 
 // ─── readability ───
@@ -145,19 +224,22 @@ describe('readability', () => {
     assert.equal(result.score, 5);
   });
 
-  it('flags overly long bullets', () => {
+  it('flags overly long bullets with structured details', () => {
     const longBullet = '- ' + 'x'.repeat(250);
     const content = `# CLAUDE.md\n${longBullet}`;
     const result = rule.check(makeContext(content));
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('chars')));
+    const issue = result.details.find((d) => d.message.includes('chars'));
+    assert.ok(issue);
+    assert.equal(issue.file, 'CLAUDE.md');
+    assert.equal(issue.line, 2);
   });
 
   it('flags deeply nested bullets', () => {
     const content = '# CLAUDE.md\n- L1\n  - L2\n    - L3\n      - L4\n        - L5';
     const result = rule.check(makeContext(content));
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('nested')));
+    assert.ok(result.details.some((d) => d.message.includes('nested')));
   });
 
   it('flags walls of text', () => {
@@ -167,7 +249,7 @@ describe('readability', () => {
     }
     const result = rule.check(makeContext(lines.join('\n')));
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('without a heading')));
+    assert.ok(result.details.some((d) => d.message.includes('without a heading')));
   });
 });
 
@@ -191,7 +273,7 @@ describe('cross-file-consistency', () => {
     assert.equal(result.passed, true);
   });
 
-  it('flags globs referencing non-existent dirs', () => {
+  it('flags globs referencing non-existent dirs, attributed to the rule file', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'));
     fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '');
     const ctx = makeContext('# CLAUDE.md', {
@@ -199,13 +281,18 @@ describe('cross-file-consistency', () => {
       ruleFiles: [
         {
           relativePath: '.claude/rules/auth.md',
+          content: '---\nglobs: src/auth/**\n---\n# Auth rules',
           frontmatter: { globs: 'src/auth/**' },
         },
       ],
     });
     const result = rule.check(ctx);
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('non-existent')));
+    const issue = result.details.find((d) => d.message.includes('non-existent'));
+    assert.ok(issue);
+    assert.equal(issue.file, '.claude/rules/auth.md');
+    assert.equal(issue.line, 2);
+    assert.equal(issue.excerpt, 'src/auth');
     fs.rmSync(tmpDir, { recursive: true });
   });
 
@@ -223,7 +310,11 @@ describe('cross-file-consistency', () => {
     });
     const result = rule.check(ctx);
     assert.equal(result.passed, false);
-    assert.ok(result.details.some((d) => d.includes('escapes repository root')));
+    const issue = result.details.find((d) => d.message.includes('escapes repository root'));
+    assert.ok(issue);
+    assert.equal(issue.file, '.claude/rules/auth.md');
+    // No content provided, so no line anchor is available
+    assert.equal(issue.line, null);
     fs.rmSync(tmpDir, { recursive: true });
   });
 
