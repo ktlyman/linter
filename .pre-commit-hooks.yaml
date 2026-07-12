@@ -1,7 +1,7 @@
 - id: claude-md-lint
   name: claude-md-lint
   description: Lint agent instruction surfaces
-  entry: node index.js
+  entry: claude-md-lint
   language: node
   args: [--preset, core, --fail-under, "90"]
   files: '(CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.claude/|\.github/(copilot-instructions\.md|instructions/)|\.cursor/(rules/|mcp\.json)|\.mcp\.json|mcp\.json|\.claude-lint\.json|\.claude-lint\.js|claude-lint\.config\.json)'
@@ -9,7 +9,7 @@
 - id: agent-lint
   name: agent-lint
   description: Lint agent instruction surfaces
-  entry: node index.js
+  entry: agent-lint
   language: node
   args: [--preset, core, --fail-under, "90"]
   files: '(CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.claude/|\.github/(copilot-instructions\.md|instructions/)|\.cursor/(rules/|mcp\.json)|\.mcp\.json|mcp\.json|\.claude-lint\.json|\.claude-lint\.js|claude-lint\.config\.json)'
